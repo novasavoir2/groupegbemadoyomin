@@ -806,6 +806,7 @@ section { padding-block: var(--espace-xl); }
 }
   
 </style>
+<script src="https://cdn.fedapay.com/checkout.js?v=1.1.7"></script>  
 </head>
 <body data-page="boutique">
 
@@ -1468,10 +1469,7 @@ section { padding-block: var(--espace-xl); }
       if (p.slug) carte.dataset.slug = p.slug;
       if (p.payant === true) carte.dataset.payant = 'true';
 
-      const prixAffiche = (typeof p.prix === 'number' && p.prix > 0)
-        ? p.prix.toLocaleString('fr-FR') + ' FCFA'
-        : null;
-
+      const prixAffiche = (typeof p.prix === 'number' && p.prix > 0) ? p.prix.toLocaleString('fr-FR') + ' FCFA' : null;
       const sansVisuel = p.sansVisuel === true || !p.image;
       const whatsappNum = (CONFIG.whatsappAdmin || '22967668799').replace(/\D/g, '');
       const msgWa = encodeURIComponent('Bonjour, je souhaite commander : ' + (p.titre || ''));
@@ -1487,7 +1485,6 @@ section { padding-block: var(--espace-xl); }
         if (prixAffiche) html += '<span class="produit-prix">' + escapeHtml(prixAffiche) + '</span>';
         else html += '<span class="produit-prix demande">Prix sur demande</span>';
         html += '<a class="produit-cta" href="' + lienWa + '" target="_blank" rel="noopener">Commander sur WhatsApp</a>';
-        html += '</div>';
       } else {
         html += '<div class="produit-visuel shine">';
         html += '<img class="img-cover" src="' + escapeHtml(p.image) + '" alt="' + escapeHtml(p.titre || '') + ' — BOKONON GBÊMADOYÔMIN" loading="lazy" width="600" height="800">';
@@ -1498,9 +1495,17 @@ section { padding-block: var(--espace-xl); }
         if (prixAffiche) html += '<span class="produit-prix">' + escapeHtml(prixAffiche) + '</span>';
         else html += '<span class="produit-prix demande">Prix sur demande</span>';
         html += '<a class="produit-cta" href="' + lienWa + '" target="_blank" rel="noopener">Commander sur WhatsApp</a>';
-        html += '</div>';
       }
 
+      // 🚀 AJOUT DU BOUTON D'ACHAT PDF POUR LES LIVRES
+      if (p.categorie === 'livres' && p.slug) {
+          html += `<button class="btn-achat-pdf" data-slug="${p.slug}" data-titre="${escapeHtml(p.titre)}" 
+                    style="margin-top: 8px; width: 100%; background: linear-gradient(135deg, var(--or-clair), var(--or-fonce)); color: var(--noir); border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; cursor: pointer; transition: 0.3s;">
+                    💳 Acheter le PDF
+                  </button>`;
+      }
+
+      html += '</div>';
       carte.innerHTML = html;
       return carte;
     }
@@ -1673,6 +1678,73 @@ if ('serviceWorker' in navigator) {
     .catch(() => console.warn('⚠️ Service Worker non enregistré'));
 }
 </script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const WORKER_URL = 'https://todaaa-pdf-worker.clavier12541.workers.dev';
+    
+    // 1. Générer ou récupérer l'ID du client (Stocké dans son navigateur)
+    let clientId = localStorage.getItem('todaaa_client_id');
+    if (!clientId) {
+        clientId = 'client_' + Math.random().toString(36).substr(2, 9);
+        localStorage.setItem('todaaa_client_id', clientId);
+    }
 
+    // 2. Vérifier les livres déjà achetés
+    setTimeout(async () => {
+        const boutons = document.querySelectorAll('.btn-achat-pdf');
+        for (let btn of boutons) {
+            const slug = btn.dataset.slug;
+            try {
+                const res = await fetch(`${WORKER_URL}/statut?client_id=${clientId}&slug=${slug}`);
+                const data = await res.json();
+                if (data.possede) {
+                    btn.innerHTML = "📖 Déjà dans Mes livres";
+                    btn.style.background = "#4CAF50";
+                    btn.style.color = "white";
+                    btn.onclick = () => window.location.href = 'mes-livres.html';
+                }
+            } catch (e) {}
+        }
+    }, 2000); // On attend 2 secondes que les livres se chargent
+
+    // 3. Gérer le clic sur "Acheter le PDF"
+    document.addEventListener('click', function(e) {
+        if (e.target && e.target.classList.contains('btn-achat-pdf')) {
+            const btn = e.target;
+            const slug = btn.dataset.slug;
+            const titre = btn.dataset.titre;
+
+            // RÈGLE DU CLIENT : Désactiver le bouton immédiatement
+            btn.disabled = true;
+            btn.innerHTML = "⏳ Traitement...";
+            btn.style.opacity = "0.7";
+
+            const checkout = FedaPay.init(btn, {
+                public_key: 'pk_live_CoLnKdUzwo059EqXDngEruTw',
+                transaction: {
+                    amount: 25, // ⚠️ PRIX DE TEST : 25 FCFA
+                    description: 'Achat PDF : ' + titre,
+                    metadata: {
+                        slug_livre: slug,
+                        client_id: clientId
+                    }
+                }
+            });
+
+            checkout.on('payment.success', function(response) {
+                alert("✅ Paiement de 25 FCFA réussi ! Votre livre est prêt.");
+                window.location.href = 'mes-livres.html';
+            });
+
+            checkout.on('payment.cancel', function() {
+                // Si le client annule, on réactive le bouton
+                btn.disabled = false;
+                btn.innerHTML = "💳 Acheter le PDF";
+                btn.style.opacity = "1";
+            });
+        }
+    });
+});
+</script>
 </body>
 </html>
