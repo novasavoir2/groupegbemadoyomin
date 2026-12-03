@@ -4,86 +4,116 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ma Bibliothèque - TODAAA SHOP</title>
+    <!-- PDF.js pour afficher le PDF sans lecteur natif -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0d0d0d; color: #f0ebe0; margin: 0; padding: 20px; }
         .conteneur { max-width: 800px; margin: 0 auto; }
         h1 { color: #d4af5a; text-align: center; }
-        .header-nav { text-align: center; margin-bottom: 30px; }
-        .header-nav a { color: #d4af5a; text-decoration: none; font-weight: bold; }
+        .header-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
+        .header-nav a, .header-nav button { color: #d4af5a; text-decoration: none; background: none; border: 1px solid #d4af5a; padding: 8px 15px; border-radius: 4px; cursor: pointer; }
+        
         .livre-card { background: #161616; border: 1px solid #b8922e; border-radius: 8px; padding: 20px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; }
         .livre-titre { margin: 0 0 5px 0; color: #fff; }
         .btn-lire { background: #b8922e; color: #000; padding: 10px 25px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; }
         
-        /* Le Lecteur */
-        #lecteur-container { display: none; position: fixed; inset: 0; background: #000; z-index: 1000; }
-        #lecteur-iframe { width: 100%; height: 100%; border: none; }
-        .btn-fermer { position: absolute; top: 15px; right: 20px; background: red; color: white; border: none; padding: 10px 15px; border-radius: 5px; font-weight: bold; cursor: pointer; z-index: 1002; }
+        /* Le Lecteur d'images */
+        #lecteur-container { display: none; position: fixed; inset: 0; background: #111; z-index: 1000; overflow-y: auto; }
+        .lecteur-header { position: sticky; top: 0; background: #000; padding: 10px; text-align: right; z-index: 1002; border-bottom: 1px solid #333; }
+        .btn-fermer { background: #d32f2f; color: white; border: none; padding: 10px 20px; border-radius: 5px; font-weight: bold; cursor: pointer; }
+        #pdf-render-container { padding: 20px; text-align: center; }
         
-        /* LE FILIGRANE (Règle client) */
+        /* Filigrane */
         .filigrane {
             position: fixed; top: 50%; left: 50%;
             transform: translate(-50%, -50%) rotate(-35deg);
             font-size: 4rem; font-weight: bold;
-            color: rgba(255, 255, 255, 0.06); /* Très discret */
+            color: rgba(255, 255, 255, 0.08);
             pointer-events: none; z-index: 1001;
-            white-space: nowrap; text-transform: uppercase; text-align: center;
+            white-space: nowrap; text-transform: uppercase;
         }
-        .vide { text-align: center; color: #888; margin-top: 50px; }
+
+        /* BLOCAGE IMPRESSION RADICAL */
+        @media print {
+            body { display: none !important; }
+        }
     </style>
 </head>
 <body>
 
     <div class="conteneur">
         <div class="header-nav">
-            <a href="boutique.html">← Retour à la boutique</a>
+            <a href="boutique.html">← Boutique</a>
+            <button id="btn-deconnexion">Déconnexion</button>
         </div>
         <h1>📚 Ma Bibliothèque</h1>
-        <p style="text-align: center; color: #888; margin-bottom: 40px;">Vos livres numériques sécurisés.</p>
-        
-        <div id="liste-livres">
-            <p class="vide">Chargement de vos livres...</p>
-        </div>
+        <div id="liste-livres"><p style="text-align:center;">Chargement...</p></div>
     </div>
 
-    <!-- Le Lecteur Sécurisé -->
     <div id="lecteur-container">
-        <button class="btn-fermer" onclick="fermerLecteur()">✖ Fermer</button>
+        <div class="lecteur-header">
+            <button class="btn-fermer" onclick="fermerLecteur()">✖ Fermer le livre</button>
+        </div>
         <div class="filigrane" id="filigrane-texte"></div>
-        <!-- #toolbar=0 empêche le téléchargement direct -->
-        <iframe id="lecteur-iframe" src=""></iframe>
+        <div id="pdf-render-container"></div>
     </div>
 
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script>
+        // Config Firebase
+        const firebaseConfig = {
+            apiKey: "AIzaSyBkn-26DnNoQBBfiR4-rRrPfOszW24KRRc",
+            authDomain: "groupe-gbemadoyomin.firebaseapp.com",
+            projectId: "groupe-gbemadoyomin",
+            storageBucket: "groupe-gbemadoyomin.firebasestorage.app",
+            messagingSenderId: "113133757650",
+            appId: "1:113133757650:web:71a07f05cca0e78e28390b"
+        };
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
         const WORKER_URL = 'https://todaaa-pdf-worker.clavier12541.workers.dev';
-        const clientId = localStorage.getItem('todaaa_client_id');
+
+        // Config PDF.js
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
         const tousLesLivres = [
             { slug: 'livre-du-fa', titre: 'Le Livre du Fa' },
             { slug: 'vodoun-dan', titre: 'Vodoun Dan' },
+            { slug: 'Le-vodoun', titre: 'Le Vodoun' },
             { slug: '09-archetypes', titre: 'Les 09 Archétypes' },
             { slug: 'cle-des-naissances', titre: 'La Clé des Naissances' },
+            { slug: 'cle-naissances', titre: 'La Clé des Naissances' },
             { slug: 'code-de-vie', titre: 'Le Code de Vie' },
             { slug: 'astuces-todaaa', titre: 'Les Astuces TODAAA' },
+            { slug: 'Livre astuce', titre: 'Livre Astuce' },
             { slug: 'cauris-sacres', titre: 'Les Cauris Sacrés' },
+            { slug: 'caurissacres', titre: 'Les Cauris Sacrés' },
             { slug: 'la-libation', titre: 'La Libation' },
+            { slug: 'LIVRE DE LIBATION', titre: 'La Libation' },
+            { slug: 'livre-de-libation', titre: 'La Libation' },
             { slug: 'livret-de-priere', titre: 'Livret de Prière' },
+            { slug: 'livre-prieres', titre: 'Livret de Prière' },
             { slug: 'livret-de-priere-2', titre: 'Livret de Prière Tome 2' }
         ];
 
-        async function chargerLivres() {
-            const container = document.getElementById('liste-livres');
-            
-            if (!clientId) {
-                container.innerHTML = "<p class='vide'>Vous n'avez pas encore de compte.<br><a href='boutique.html' style='color:#d4af5a;'>Acheter un livre</a></p>";
+        document.getElementById('btn-deconnexion').onclick = () => {
+            auth.signOut().then(() => window.location.href = 'boutique.html');
+        };
+
+        auth.onAuthStateChanged(async (user) => {
+            if (!user) {
+                document.getElementById('liste-livres').innerHTML = "<p style='text-align:center;'>Veuillez vous connecter depuis la boutique.</p>";
                 return;
             }
 
+            const container = document.getElementById('liste-livres');
             container.innerHTML = '';
             let aDesLivres = false;
 
             for (let livre of tousLesLivres) {
                 try {
-                    const res = await fetch(`${WORKER_URL}/statut?client_id=${clientId}&slug=${livre.slug}`);
+                    const res = await fetch(`${WORKER_URL}/statut?client_id=${user.uid}&slug=${livre.slug}`);
                     const data = await res.json();
                     
                     if (data.possede) {
@@ -95,69 +125,78 @@
                                 <h3 class="livre-titre">${livre.titre}</h3>
                                 <span style="color: #4CAF50; font-size: 0.85rem;">✅ Acheté</span>
                             </div>
-                            <button class="btn-lire" onclick="ouvrirLecteur('${livre.slug}')">📖 Lire</button>
+                            <button class="btn-lire" onclick="ouvrirLecteur('${livre.slug}', '${user.uid}')">📖 Lire</button>
                         `;
                         container.appendChild(card);
                     }
-                } catch (e) { console.error(e); }
+                } catch (e) {}
             }
 
             if (!aDesLivres) {
-                container.innerHTML = "<p class='vide'>Vous n'avez pas encore acheté de livre.<br><br><a href='boutique.html' style='color:#d4af5a;'>Aller à la boutique</a></p>";
+                container.innerHTML = "<p style='text-align:center;'>Vous n'avez pas encore de livre.<br><br><a href='boutique.html' style='color:#d4af5a;'>Aller à la boutique</a></p>";
             }
-        }
+        });
 
-        function ouvrirLecteur(slug) {
-            const iframe = document.getElementById('lecteur-iframe');
-            
-            // Le filigrane affiche l'ID du client pour éviter le partage
-            document.getElementById('filigrane-texte').innerText = clientId;
-            
-            // On charge le PDF via le Worker. #toolbar=0 cache les boutons de téléchargement
-            iframe.src = `${WORKER_URL}/lire?client_id=${clientId}&slug=${slug}#toolbar=0&navpanes=0&scrollbar=0`;
-            
+        // OUVRIR LE LECTEUR AVEC PDF.JS (Images, pas de téléchargement)
+        async function ouvrirLecteur(slug, uid) {
+            document.getElementById('filigrane-texte').innerText = uid; // Filigrane
+            const container = document.getElementById('pdf-render-container');
+            container.innerHTML = '<p style="text-align:center; color:#d4af5a;">Chargement du livre sécurisé...</p>';
             document.getElementById('lecteur-container').style.display = 'block';
+
+            try {
+                // On récupère le PDF sous forme de données brutes
+                const res = await fetch(`${WORKER_URL}/lire?client_id=${uid}&slug=${slug}`);
+                if (!res.ok) throw new Error("Accès refusé");
+                const arrayBuffer = await res.arrayBuffer();
+
+                // On le convertit en document PDF.js
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                container.innerHTML = ''; // On vide le message de chargement
+
+                // On dessine chaque page sous forme d'image (canvas)
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const viewport = page.getViewport({ scale: 1.5 }); // Taille de l'image
+                    const canvas = document.createElement('canvas');
+                    const context = canvas.getContext('2d');
+                    canvas.height = viewport.height;
+                    canvas.width = viewport.width;
+                    canvas.style.marginBottom = "10px";
+                    canvas.style.maxWidth = "100%";
+                    canvas.style.boxShadow = "0 4px 10px rgba(0,0,0,0.5)";
+
+                    container.appendChild(canvas);
+
+                    await page.render({ canvasContext: context, viewport: viewport }).promise;
+                }
+            } catch (error) {
+                container.innerHTML = `<p style="color:red; text-align:center;">Erreur : Impossible de charger le livre.</p>`;
+            }
         }
 
         function fermerLecteur() {
-            document.getElementById('lecteur-iframe').src = '';
+            document.getElementById('pdf-render-container').innerHTML = '';
             document.getElementById('lecteur-container').style.display = 'none';
         }
 
-        chargerLivres();
-    </script>
-    <style>
-    /* Si quelqu'un essaie d'imprimer la page, tout devient invisible */
-    @media print {
-        body * {
-            display: none !important;
-        }
-    }
-</style>
-
-<script>
-    // Bloquer les raccourcis clavier quand le lecteur est ouvert
-    document.addEventListener('keydown', function(e) {
-        const lecteurOuvert = document.getElementById('lecteur-container').style.display === 'block';
-        
-        if (lecteurOuvert) {
-            // Bloquer Ctrl+P (Imprimer) et Ctrl+S (Enregistrer)
-            if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P' || e.key === 's' || e.key === 'S')) {
-                e.preventDefault();
-                alert("⛔ La lecture est sécurisée. L'impression et le téléchargement sont désactivés pour protéger l'œuvre de l'auteur.");
-                return false;
+        // Bloquer Ctrl+P et Ctrl+S
+        document.addEventListener('keydown', function(e) {
+            if (document.getElementById('lecteur-container').style.display === 'block') {
+                if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P' || e.key === 's' || e.key === 'S')) {
+                    e.preventDefault();
+                    alert("⛔ La lecture est sécurisée. L'impression et le téléchargement sont désactivés pour protéger l'œuvre.");
+                    return false;
+                }
             }
-        }
-    });
+        });
 
-    // Bloquer le clic droit (menu contextuel) quand le lecteur est ouvert
-    document.addEventListener('contextmenu', function(e) {
-        const lecteurOuvert = document.getElementById('lecteur-container').style.display === 'block';
-        if (lecteurOuvert) {
-            e.preventDefault();
-            return false;
-        }
-    });
-</script>
+        // Bloquer le clic droit
+        document.addEventListener('contextmenu', function(e) {
+            if (document.getElementById('lecteur-container').style.display === 'block') {
+                e.preventDefault();
+            }
+        });
+    </script>
 </body>
 </html>
