@@ -806,7 +806,9 @@ section { padding-block: var(--espace-xl); }
 }
   
 </style>
-<script src="https://cdn.fedapay.com/checkout.js?v=1.1.7"></script> 
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<script src="https://cdn.fedapay.com/checkout.js?v=1.1.7"></script>
 </head>
 <body data-page="boutique">
 
@@ -1678,65 +1680,114 @@ if ('serviceWorker' in navigator) {
     .catch(() => console.warn('⚠️ Service Worker non enregistré'));
 }
 </script>
+
+<div id="auth-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 2000; align-items: center; justify-content: center;">
+    <div style="background: #111; padding: 30px; border-radius: 8px; border: 1px solid #b8922e; width: 90%; max-width: 400px; text-align: center; position: relative;">
+        <button id="btn-auth-fermer" style="position: absolute; top: 10px; right: 15px; background: none; border: none; color: white; font-size: 1.5rem; cursor: pointer;">✖</button>
+        <h2 style="color: #d4af5a; margin-bottom: 20px; font-family: 'Cinzel', serif;">Connexion requise</h2>
+        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Créez un compte pour retrouver vos livres sur tous vos appareils.</p>
+        <input type="email" id="auth-email" placeholder="Votre Email" style="width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 4px; border: 1px solid #333; background: #000; color: white;">
+        <input type="password" id="auth-password" placeholder="Mot de passe" style="width: 100%; padding: 12px; margin-bottom: 20px; border-radius: 4px; border: 1px solid #333; background: #000; color: white;">
+        
+        <button id="btn-auth-action" style="width: 100%; background: linear-gradient(135deg, #d4af5a, #8a6a1f); color: #000; border: none; padding: 12px; border-radius: 4px; font-weight: bold; cursor: pointer; margin-bottom: 10px;">Se connecter</button>
+        <button id="btn-auth-switch" style="background: none; border: none; color: #888; cursor: pointer; text-decoration: underline; font-size: 0.85rem;">Pas de compte ? S'inscrire</button>
+    </div>
+</div>  
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const WORKER_URL = 'https://todaaa-pdf-worker.clavier12541.workers.dev';
     
-    let clientId = localStorage.getItem('todaaa_client_id');
-    if (!clientId) {
-        clientId = 'client_' + Math.random().toString(36).substr(2, 9);
-        localStorage.setItem('todaaa_client_id', clientId);
-    }
+    // Initialisation Firebase
+    const firebaseConfig = {
+        apiKey: "AIzaSyBkn-26DnNoQBBfiR4-rRrPfOszW24KRRc",
+        authDomain: "groupe-gbemadoyomin.firebaseapp.com",
+        projectId: "groupe-gbemadoyomin",
+        storageBucket: "groupe-gbemadoyomin.firebasestorage.app",
+        messagingSenderId: "113133757650",
+        appId: "1:113133757650:web:71a07f05cca0e78e28390b"
+    };
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
 
+    // Gestion de la modale
+    const modal = document.getElementById('auth-modal');
+    let isLoginMode = true;
+    let currentSlug = '';
+    let currentTitre = '';
+
+    document.getElementById('btn-auth-fermer').onclick = () => modal.style.display = 'none';
+    document.getElementById('btn-auth-switch').onclick = () => {
+        isLoginMode = !isLoginMode;
+        document.querySelector('#auth-modal h2').innerText = isLoginMode ? 'Connexion' : 'Créer un compte';
+        document.getElementById('btn-auth-action').innerText = isLoginMode ? 'Se connecter' : "S'inscrire";
+    };
+
+    // Connexion / Inscription
+    document.getElementById('btn-auth-action').onclick = async () => {
+        const email = document.getElementById('auth-email').value;
+        const pass = document.getElementById('auth-password').value;
+        if (!email || !pass) return alert("Remplissez l'email et le mot de passe.");
+        
+        const btn = document.getElementById('btn-auth-action');
+        btn.innerText = "Chargement...";
+        
+        try {
+            if (isLoginMode) {
+                await auth.signInWithEmailAndPassword(email, pass);
+            } else {
+                await auth.createUserWithEmailAndPassword(email, pass);
+            }
+            modal.style.display = 'none';
+            btn.innerText = isLoginMode ? 'Se connecter' : "S'inscrire";
+            // Une fois connecté, on lance le paiement
+            lancerPaiement(currentSlug, currentTitre);
+        } catch (error) {
+            alert("Erreur : " + error.message);
+            btn.innerText = isLoginMode ? 'Se connecter' : "S'inscrire";
+        }
+    };
+
+    // Clic sur le bouton Acheter
     document.addEventListener('click', function(e) {
         if (e.target && e.target.classList.contains('btn-achat-pdf')) {
             const btn = e.target;
-            const slug = btn.dataset.slug;
-            const titre = btn.dataset.titre;
+            currentSlug = btn.dataset.slug;
+            currentTitre = btn.dataset.titre;
 
-            btn.disabled = true;
-            btn.innerHTML = "⏳ Traitement...";
-            btn.style.opacity = "0.7";
-
-            FedaPay.init({
-                public_key: 'pk_live_CoLnKdUzwo059EqXDngEruTw',
-                transaction: {
-                    amount: 100,
-                    description: 'Achat PDF : ' + titre,
-                    metadata: {
-                        slug_livre: slug,
-                        client_id: clientId
-                    }
-                },
-                onComplete: function(resp) {
-                    // Si le paiement est approuvé
-                    if (resp.reason === "APPROVED" || (resp.transaction && resp.transaction.status === "approved")) {
-                        
-                        // 🚀 ON ENVOIE L'INFO AU SERVEUR DIRECTEMENT
-                        fetch(`${WORKER_URL}/confirmer-achat`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                transaction_id: resp.transaction ? resp.transaction.id : 'inconnu',
-                                slug_livre: slug,
-                                client_id: clientId
-                            })
-                        }).then(() => {
-                            window.location.href = 'mes-livres.html';
-                        }).catch(() => {
-                            window.location.href = 'mes-livres.html';
-                        });
-
-                    } else {
-                        alert("Paiement annulé ou échoué.");
-                        btn.disabled = false;
-                        btn.innerHTML = "💳 Acheter le PDF (100 FCFA)";
-                        btn.style.opacity = "1";
-                    }
-                }
-            }).open();
+            if (!auth.currentUser) {
+                // Pas connecté, on affiche la modale
+                modal.style.display = 'flex';
+            } else {
+                // Déjà connecté, on lance direct
+                lancerPaiement(currentSlug, currentTitre);
+            }
         }
     });
+
+    // Fonction de paiement
+    function lancerPaiement(slug, titre) {
+        const clientId = auth.currentUser.uid;
+        
+        FedaPay.init({
+            public_key: 'pk_live_CoLnKdUzwo059EqXDngEruTw',
+            transaction: {
+                amount: 100,
+                description: 'Achat PDF : ' + titre,
+                metadata: { slug_livre: slug, client_id: clientId }
+            },
+            onComplete: function(resp) {
+                if (resp.reason === "APPROVED" || (resp.transaction && resp.transaction.status === "approved")) {
+                    fetch(`${WORKER_URL}/confirmer-achat`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ transaction_id: resp.transaction.id, slug_livre: slug, client_id: clientId })
+                    }).then(() => window.location.href = 'mes-livres.html');
+                } else {
+                    alert("Paiement annulé.");
+                }
+            }
+        }).open();
+    }
 });
 </script>
 </body>
