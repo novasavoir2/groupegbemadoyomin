@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ma Bibliothèque - TODAAA SHOP</title>
-    <!-- PDF.js pour afficher le PDF sans lecteur natif -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0d0d0d; color: #f0ebe0; margin: 0; padding: 20px; }
@@ -12,6 +11,11 @@
         h1 { color: #d4af5a; text-align: center; }
         .header-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
         .header-nav a, .header-nav button { color: #d4af5a; text-decoration: none; background: none; border: 1px solid #d4af5a; padding: 8px 15px; border-radius: 4px; cursor: pointer; }
+        
+        /* Formulaire de connexion */
+        .auth-box { background: #161616; border: 1px solid #b8922e; padding: 30px; border-radius: 8px; max-width: 400px; margin: 50px auto; text-align: center; }
+        .auth-box input { width: 100%; padding: 12px; margin-bottom: 15px; border-radius: 4px; border: 1px solid #333; background: #000; color: white; box-sizing: border-box; }
+        .auth-box button { width: 100%; background: linear-gradient(135deg, #d4af5a, #8a6a1f); color: #000; border: none; padding: 12px; border-radius: 4px; font-weight: bold; cursor: pointer; margin-bottom: 10px; }
         
         .livre-card { background: #161616; border: 1px solid #b8922e; border-radius: 8px; padding: 20px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; }
         .livre-titre { margin: 0 0 5px 0; color: #fff; }
@@ -23,7 +27,6 @@
         .btn-fermer { background: #d32f2f; color: white; border: none; padding: 10px 20px; border-radius: 5px; font-weight: bold; cursor: pointer; }
         #pdf-render-container { padding: 20px; text-align: center; }
         
-        /* Filigrane */
         .filigrane {
             position: fixed; top: 50%; left: 50%;
             transform: translate(-50%, -50%) rotate(-35deg);
@@ -32,11 +35,7 @@
             pointer-events: none; z-index: 1001;
             white-space: nowrap; text-transform: uppercase;
         }
-
-        /* BLOCAGE IMPRESSION RADICAL */
-        @media print {
-            body { display: none !important; }
-        }
+        @media print { body { display: none !important; } }
     </style>
 </head>
 <body>
@@ -44,10 +43,12 @@
     <div class="conteneur">
         <div class="header-nav">
             <a href="boutique.html">← Boutique</a>
-            <button id="btn-deconnexion">Déconnexion</button>
+            <button id="btn-deconnexion" style="display:none;">Déconnexion</button>
         </div>
         <h1>📚 Ma Bibliothèque</h1>
-        <div id="liste-livres"><p style="text-align:center;">Chargement...</p></div>
+        
+        <!-- Zone qui va contenir soit le formulaire, soit les livres -->
+        <div id="zone-principale"><p style="text-align:center;">Chargement...</p></div>
     </div>
 
     <div id="lecteur-container">
@@ -61,7 +62,6 @@
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script>
-        // Config Firebase
         const firebaseConfig = {
             apiKey: "AIzaSyBkn-26DnNoQBBfiR4-rRrPfOszW24KRRc",
             authDomain: "groupe-gbemadoyomin.firebaseapp.com",
@@ -73,42 +73,56 @@
         if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
         const auth = firebase.auth();
         const WORKER_URL = 'https://todaaa-pdf-worker.clavier12541.workers.dev';
-
-        // Config PDF.js
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
         const tousLesLivres = [
-            { slug: 'livre-du-fa', titre: 'Le Livre du Fa' },
-            { slug: 'vodoun-dan', titre: 'Vodoun Dan' },
-            { slug: 'Le-vodoun', titre: 'Le Vodoun' },
-            { slug: '09-archetypes', titre: 'Les 09 Archétypes' },
-            { slug: 'cle-des-naissances', titre: 'La Clé des Naissances' },
-            { slug: 'cle-naissances', titre: 'La Clé des Naissances' },
-            { slug: 'code-de-vie', titre: 'Le Code de Vie' },
-            { slug: 'astuces-todaaa', titre: 'Les Astuces TODAAA' },
-            { slug: 'Livre astuce', titre: 'Livre Astuce' },
-            { slug: 'cauris-sacres', titre: 'Les Cauris Sacrés' },
-            { slug: 'caurissacres', titre: 'Les Cauris Sacrés' },
-            { slug: 'la-libation', titre: 'La Libation' },
-            { slug: 'LIVRE DE LIBATION', titre: 'La Libation' },
-            { slug: 'livre-de-libation', titre: 'La Libation' },
-            { slug: 'livret-de-priere', titre: 'Livret de Prière' },
-            { slug: 'livre-prieres', titre: 'Livret de Prière' },
+            { slug: 'livre-du-fa', titre: 'Le Livre du Fa' }, { slug: 'vodoun-dan', titre: 'Vodoun Dan' },
+            { slug: 'Le-vodoun', titre: 'Le Vodoun' }, { slug: '09-archetypes', titre: 'Les 09 Archétypes' },
+            { slug: 'cle-des-naissances', titre: 'La Clé des Naissances' }, { slug: 'cle-naissances', titre: 'La Clé des Naissances' },
+            { slug: 'code-de-vie', titre: 'Le Code de Vie' }, { slug: 'astuces-todaaa', titre: 'Les Astuces TODAAA' },
+            { slug: 'Livre astuce', titre: 'Livre Astuce' }, { slug: 'cauris-sacres', titre: 'Les Cauris Sacrés' },
+            { slug: 'caurissacres', titre: 'Les Cauris Sacrés' }, { slug: 'la-libation', titre: 'La Libation' },
+            { slug: 'LIVRE DE LIBATION', titre: 'La Libation' }, { slug: 'livre-de-libation', titre: 'La Libation' },
+            { slug: 'livret-de-priere', titre: 'Livret de Prière' }, { slug: 'livre-prieres', titre: 'Livret de Prière' },
             { slug: 'livret-de-priere-2', titre: 'Livret de Prière Tome 2' }
         ];
 
-        document.getElementById('btn-deconnexion').onclick = () => {
-            auth.signOut().then(() => window.location.href = 'boutique.html');
-        };
+        document.getElementById('btn-deconnexion').onclick = () => auth.signOut().then(() => window.location.reload());
 
+        // GESTION DE L'ÉTAT DE CONNEXION
         auth.onAuthStateChanged(async (user) => {
+            const zone = document.getElementById('zone-principale');
+            const btnDeco = document.getElementById('btn-deconnexion');
+
             if (!user) {
-                document.getElementById('liste-livres').innerHTML = "<p style='text-align:center;'>Veuillez vous connecter depuis la boutique.</p>";
+                // PAS CONNECTÉ : On affiche le formulaire
+                btnDeco.style.display = 'none';
+                zone.innerHTML = `
+                    <div class="auth-box">
+                        <h2 style="color: #d4af5a; margin-bottom: 20px;">Connexion</h2>
+                        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Connectez-vous pour retrouver vos livres sur n'importe quel appareil.</p>
+                        <input type="email" id="login-email" placeholder="Votre Email">
+                        <input type="password" id="login-password" placeholder="Mot de passe">
+                        <button id="btn-login">Se connecter</button>
+                        <p style="font-size: 0.8rem; color: #888;">Pas de compte ? <a href="boutique.html" style="color:#d4af5a;">Achetez un livre d'abord</a>.</p>
+                    </div>
+                `;
+
+                document.getElementById('btn-login').onclick = async () => {
+                    const email = document.getElementById('login-email').value;
+                    const pass = document.getElementById('login-password').value;
+                    if(!email || !pass) return alert("Remplissez les champs");
+                    try {
+                        await auth.signInWithEmailAndPassword(email, pass);
+                    } catch(e) { alert("Erreur : " + e.message); }
+                };
                 return;
             }
 
-            const container = document.getElementById('liste-livres');
-            container.innerHTML = '';
+            // CONNECTÉ : On affiche ses livres
+            btnDeco.style.display = 'block';
+            zone.innerHTML = '<p style="text-align:center;">Chargement de vos livres...</p>';
+            let html = '';
             let aDesLivres = false;
 
             for (let livre of tousLesLivres) {
@@ -118,56 +132,50 @@
                     
                     if (data.possede) {
                         aDesLivres = true;
-                        const card = document.createElement('div');
-                        card.className = 'livre-card';
-                        card.innerHTML = `
-                            <div>
-                                <h3 class="livre-titre">${livre.titre}</h3>
-                                <span style="color: #4CAF50; font-size: 0.85rem;">✅ Acheté</span>
+                        html += `
+                            <div class="livre-card">
+                                <div>
+                                    <h3 class="livre-titre">${livre.titre}</h3>
+                                    <span style="color: #4CAF50; font-size: 0.85rem;">✅ Acheté</span>
+                                </div>
+                                <button class="btn-lire" onclick="ouvrirLecteur('${livre.slug}', '${user.uid}')">📖 Lire</button>
                             </div>
-                            <button class="btn-lire" onclick="ouvrirLecteur('${livre.slug}', '${user.uid}')">📖 Lire</button>
                         `;
-                        container.appendChild(card);
                     }
                 } catch (e) {}
             }
 
             if (!aDesLivres) {
-                container.innerHTML = "<p style='text-align:center;'>Vous n'avez pas encore de livre.<br><br><a href='boutique.html' style='color:#d4af5a;'>Aller à la boutique</a></p>";
+                zone.innerHTML = "<p style='text-align:center;'>Vous n'avez pas encore de livre.<br><br><a href='boutique.html' style='color:#d4af5a;'>Aller à la boutique</a></p>";
+            } else {
+                zone.innerHTML = html;
             }
         });
 
-        // OUVRIR LE LECTEUR AVEC PDF.JS (Images, pas de téléchargement)
+        // LECTEUR PDF.JS
         async function ouvrirLecteur(slug, uid) {
-            document.getElementById('filigrane-texte').innerText = uid; // Filigrane
+            document.getElementById('filigrane-texte').innerText = uid;
             const container = document.getElementById('pdf-render-container');
             container.innerHTML = '<p style="text-align:center; color:#d4af5a;">Chargement du livre sécurisé...</p>';
             document.getElementById('lecteur-container').style.display = 'block';
 
             try {
-                // On récupère le PDF sous forme de données brutes
                 const res = await fetch(`${WORKER_URL}/lire?client_id=${uid}&slug=${slug}`);
                 if (!res.ok) throw new Error("Accès refusé");
                 const arrayBuffer = await res.arrayBuffer();
-
-                // On le convertit en document PDF.js
                 const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-                container.innerHTML = ''; // On vide le message de chargement
+                container.innerHTML = ''; 
 
-                // On dessine chaque page sous forme d'image (canvas)
                 for (let i = 1; i <= pdf.numPages; i++) {
                     const page = await pdf.getPage(i);
-                    const viewport = page.getViewport({ scale: 1.5 }); // Taille de l'image
+                    const viewport = page.getViewport({ scale: 1.5 });
                     const canvas = document.createElement('canvas');
                     const context = canvas.getContext('2d');
                     canvas.height = viewport.height;
                     canvas.width = viewport.width;
                     canvas.style.marginBottom = "10px";
                     canvas.style.maxWidth = "100%";
-                    canvas.style.boxShadow = "0 4px 10px rgba(0,0,0,0.5)";
-
                     container.appendChild(canvas);
-
                     await page.render({ canvasContext: context, viewport: viewport }).promise;
                 }
             } catch (error) {
@@ -180,22 +188,18 @@
             document.getElementById('lecteur-container').style.display = 'none';
         }
 
-        // Bloquer Ctrl+P et Ctrl+S
+        // Blocage de l'impression et du clic droit
         document.addEventListener('keydown', function(e) {
             if (document.getElementById('lecteur-container').style.display === 'block') {
                 if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P' || e.key === 's' || e.key === 'S')) {
                     e.preventDefault();
-                    alert("⛔ La lecture est sécurisée. L'impression et le téléchargement sont désactivés pour protéger l'œuvre.");
+                    alert("⛔ L'impression et le téléchargement sont désactivés.");
                     return false;
                 }
             }
         });
-
-        // Bloquer le clic droit
         document.addEventListener('contextmenu', function(e) {
-            if (document.getElementById('lecteur-container').style.display === 'block') {
-                e.preventDefault();
-            }
+            if (document.getElementById('lecteur-container').style.display === 'block') e.preventDefault();
         });
     </script>
 </body>
