@@ -806,7 +806,7 @@ section { padding-block: var(--espace-xl); }
 }
   
 </style>
-<script src="https://cdn.fedapay.com/checkout.js?v=1.1.7"></script>  
+<script src="https://cdn.fedapay.com/checkout.js?v=1.1.7"></script> 
 </head>
 <body data-page="boutique">
 
@@ -1682,66 +1682,65 @@ if ('serviceWorker' in navigator) {
 document.addEventListener('DOMContentLoaded', function() {
     const WORKER_URL = 'https://todaaa-pdf-worker.clavier12541.workers.dev';
     
-    // 1. Générer ou récupérer l'ID du client (Stocké dans son navigateur)
     let clientId = localStorage.getItem('todaaa_client_id');
     if (!clientId) {
         clientId = 'client_' + Math.random().toString(36).substr(2, 9);
         localStorage.setItem('todaaa_client_id', clientId);
     }
 
-    // 2. Vérifier les livres déjà achetés
-    setTimeout(async () => {
-        const boutons = document.querySelectorAll('.btn-achat-pdf');
-        for (let btn of boutons) {
-            const slug = btn.dataset.slug;
-            try {
-                const res = await fetch(`${WORKER_URL}/statut?client_id=${clientId}&slug=${slug}`);
-                const data = await res.json();
-                if (data.possede) {
-                    btn.innerHTML = "📖 Déjà dans Mes livres";
-                    btn.style.background = "#4CAF50";
-                    btn.style.color = "white";
-                    btn.onclick = () => window.location.href = 'mes-livres.html';
-                }
-            } catch (e) {}
-        }
-    }, 2000); // On attend 2 secondes que les livres se chargent
-
-    // 3. Gérer le clic sur "Acheter le PDF"
     document.addEventListener('click', function(e) {
         if (e.target && e.target.classList.contains('btn-achat-pdf')) {
             const btn = e.target;
             const slug = btn.dataset.slug;
             const titre = btn.dataset.titre;
 
-            // RÈGLE DU CLIENT : Désactiver le bouton immédiatement
             btn.disabled = true;
             btn.innerHTML = "⏳ Traitement...";
             btn.style.opacity = "0.7";
 
-            const checkout = FedaPay.init(btn, {
-                public_key: 'pk_live_CoLnKdUzwo059EqXDngEruTw',
-                transaction: {
-                    amount: 25, // ⚠️ PRIX DE TEST : 25 FCFA
-                    description: 'Achat PDF : ' + titre,
-                    metadata: {
-                        slug_livre: slug,
-                        client_id: clientId
-                    }
-                }
-            });
-
-            checkout.on('payment.success', function(response) {
-                alert("✅ Paiement de 25 FCFA réussi ! Votre livre est prêt.");
-                window.location.href = 'mes-livres.html';
-            });
-
-            checkout.on('payment.cancel', function() {
-                // Si le client annule, on réactive le bouton
+            // Vérifier que FedaPay est bien chargé
+            if (typeof FedaPay === 'undefined') {
+                alert("Erreur : Le module de paiement n'a pas chargé. Désactivez votre bloqueur de publicité (AdBlock) et rechargez la page.");
                 btn.disabled = false;
                 btn.innerHTML = "💳 Acheter le PDF";
                 btn.style.opacity = "1";
-            });
+                return;
+            }
+
+            try {
+                // Initialisation officielle FedaPay
+                const checkout = FedaPay.init({
+                    public_key: 'pk_live_CoLnKdUzwo059EqXDngEruTw',
+                    transaction: {
+                        amount: 25, // 25 FCFA
+                        description: 'Achat PDF : ' + titre,
+                        metadata: {
+                            slug_livre: slug,
+                            client_id: clientId
+                        }
+                    }
+                });
+
+                checkout.on('payment.success', function(response) {
+                    alert("✅ Paiement réussi ! Votre livre est prêt.");
+                    window.location.href = 'mes-livres.html';
+                });
+
+                checkout.on('payment.cancel', function() {
+                    btn.disabled = false;
+                    btn.innerHTML = "💳 Acheter le PDF";
+                    btn.style.opacity = "1";
+                });
+
+                checkout.open();
+                
+            } catch (error) {
+                console.error(error);
+                alert("Erreur de lancement : " + error.message);
+                btn.disabled = false;
+                btn.innerHTML = "💳 Acheter le PDF";
+                btn.style.opacity = "1";
+            }
         }
     });
 });
