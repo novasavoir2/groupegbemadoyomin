@@ -12,7 +12,6 @@
         .header-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
         .header-nav a, .header-nav button { color: #d4af5a; text-decoration: none; background: none; border: 1px solid #d4af5a; padding: 8px 15px; border-radius: 4px; cursor: pointer; }
         
-        /* Formulaire de connexion */
         .auth-box { background: #161616; border: 1px solid #b8922e; padding: 30px; border-radius: 8px; max-width: 400px; margin: 50px auto; text-align: center; }
         .auth-box input { width: 100%; padding: 12px; margin-bottom: 15px; border-radius: 4px; border: 1px solid #333; background: #000; color: white; box-sizing: border-box; }
         .auth-box button { width: 100%; background: linear-gradient(135deg, #d4af5a, #8a6a1f); color: #000; border: none; padding: 12px; border-radius: 4px; font-weight: bold; cursor: pointer; margin-bottom: 10px; }
@@ -21,20 +20,12 @@
         .livre-titre { margin: 0 0 5px 0; color: #fff; }
         .btn-lire { background: #b8922e; color: #000; padding: 10px 25px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; }
         
-        /* Le Lecteur d'images */
         #lecteur-container { display: none; position: fixed; inset: 0; background: #111; z-index: 1000; overflow-y: auto; }
         .lecteur-header { position: sticky; top: 0; background: #000; padding: 10px; text-align: right; z-index: 1002; border-bottom: 1px solid #333; }
         .btn-fermer { background: #d32f2f; color: white; border: none; padding: 10px 20px; border-radius: 5px; font-weight: bold; cursor: pointer; }
         #pdf-render-container { padding: 20px; text-align: center; }
         
-        .filigrane {
-            position: fixed; top: 50%; left: 50%;
-            transform: translate(-50%, -50%) rotate(-35deg);
-            font-size: 4rem; font-weight: bold;
-            color: rgba(255, 255, 255, 0.08);
-            pointer-events: none; z-index: 1001;
-            white-space: nowrap; text-transform: uppercase;
-        }
+        .filigrane { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-35deg); font-size: 4rem; font-weight: bold; color: rgba(255, 255, 255, 0.08); pointer-events: none; z-index: 1001; white-space: nowrap; text-transform: uppercase; }
         @media print { body { display: none !important; } }
     </style>
 </head>
@@ -46,8 +37,6 @@
             <button id="btn-deconnexion" style="display:none;">Déconnexion</button>
         </div>
         <h1>📚 Ma Bibliothèque</h1>
-        
-        <!-- Zone qui va contenir soit le formulaire, soit les livres -->
         <div id="zone-principale"><p style="text-align:center;">Chargement...</p></div>
     </div>
 
@@ -62,6 +51,12 @@
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script>
+        // --- 1. ENREGISTREMENT DU SERVICE WORKER (POUR LE HORS LIGNE) ---
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').catch(err => console.log("Erreur SW:", err));
+        }
+
+        // --- 2. CONFIG FIREBASE ---
         const firebaseConfig = {
             apiKey: "AIzaSyBkn-26DnNoQBBfiR4-rRrPfOszW24KRRc",
             authDomain: "groupe-gbemadoyomin.firebaseapp.com",
@@ -89,80 +84,100 @@
 
         document.getElementById('btn-deconnexion').onclick = () => auth.signOut().then(() => window.location.reload());
 
-        // GESTION DE L'ÉTAT DE CONNEXION
+        // --- 3. GESTION DE LA CONNEXION ---
         auth.onAuthStateChanged(async (user) => {
             const zone = document.getElementById('zone-principale');
             const btnDeco = document.getElementById('btn-deconnexion');
 
             if (!user) {
-                // PAS CONNECTÉ : On affiche le formulaire
                 btnDeco.style.display = 'none';
                 zone.innerHTML = `
                     <div class="auth-box">
                         <h2 style="color: #d4af5a; margin-bottom: 20px;">Connexion</h2>
-                        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Connectez-vous pour retrouver vos livres sur n'importe quel appareil.</p>
+                        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Connectez-vous pour retrouver vos livres hors ligne.</p>
                         <input type="email" id="login-email" placeholder="Votre Email">
                         <input type="password" id="login-password" placeholder="Mot de passe">
                         <button id="btn-login">Se connecter</button>
-                        <p style="font-size: 0.8rem; color: #888;">Pas de compte ? <a href="boutique.html" style="color:#d4af5a;">Achetez un livre d'abord</a>.</p>
                     </div>
                 `;
-
                 document.getElementById('btn-login').onclick = async () => {
-                    const email = document.getElementById('login-email').value;
-                    const pass = document.getElementById('login-password').value;
-                    if(!email || !pass) return alert("Remplissez les champs");
-                    try {
-                        await auth.signInWithEmailAndPassword(email, pass);
-                    } catch(e) { alert("Erreur : " + e.message); }
+                    try { await auth.signInWithEmailAndPassword(document.getElementById('login-email').value, document.getElementById('login-password').value); } 
+                    catch(e) { alert("Erreur : " + e.message); }
                 };
                 return;
             }
 
-            // CONNECTÉ : On affiche ses livres
             btnDeco.style.display = 'block';
             zone.innerHTML = '<p style="text-align:center;">Chargement de vos livres...</p>';
-            let html = '';
-            let aDesLivres = false;
+            let html = '', aDesLivres = false;
 
             for (let livre of tousLesLivres) {
                 try {
+                    // ON VÉRIFIE DANS LE NAVIGATEUR D'ABORD
+                    const dbBook = await getBookFromDB(livre.slug);
+                    if (dbBook) {
+                        aDesLivres = true;
+                        html += `<div class="livre-card"><div><h3 class="livre-titre">${livre.titre}</h3><span style="color: #4CAF50; font-size: 0.85rem;">✅ Disponible</span></div><button class="btn-lire" onclick="ouvrirLecteur('${livre.slug}', '${user.uid}')">📖 Lire</button></div>`;
+                        continue;
+                    }
+
+                    // SINON ON VÉRIFIE SUR LE SERVEUR (SI INTERNET DISPO)
                     const res = await fetch(`${WORKER_URL}/statut?client_id=${user.uid}&slug=${livre.slug}`);
                     const data = await res.json();
-                    
                     if (data.possede) {
                         aDesLivres = true;
-                        html += `
-                            <div class="livre-card">
-                                <div>
-                                    <h3 class="livre-titre">${livre.titre}</h3>
-                                    <span style="color: #4CAF50; font-size: 0.85rem;">✅ Acheté</span>
-                                </div>
-                                <button class="btn-lire" onclick="ouvrirLecteur('${livre.slug}', '${user.uid}')">📖 Lire</button>
-                            </div>
-                        `;
+                        html += `<div class="livre-card"><div><h3 class="livre-titre">${livre.titre}</h3><span style="color: #4CAF50; font-size: 0.85rem;">✅ Acheté</span></div><button class="btn-lire" onclick="ouvrirLecteur('${livre.slug}', '${user.uid}')">📖 Lire</button></div>`;
                     }
-                } catch (e) {}
+                } catch (e) { console.log("Hors ligne ou erreur réseau"); }
             }
 
             if (!aDesLivres) {
-                zone.innerHTML = "<p style='text-align:center;'>Vous n'avez pas encore de livre.<br><br><a href='boutique.html' style='color:#d4af5a;'>Aller à la boutique</a></p>";
+                zone.innerHTML = "<p style='text-align:center;'>Aucun livre trouvé. Connectez-vous à internet pour synchroniser.</p>";
             } else {
                 zone.innerHTML = html;
             }
         });
 
-        // LECTEUR PDF.JS
+        // --- 4. BASE DE DONNÉES LOCALE (INDEXEDDB) ---
+        const dbName = "TodaaaBooksDB";
+        function getDB() {
+            return new Promise((resolve) => {
+                const request = indexedDB.open(dbName, 1);
+                request.onupgradeneeded = e => e.target.result.createObjectStore('books');
+                request.onsuccess = e => resolve(e.target.result);
+            });
+        }
+        async function saveBookToDB(slug, arrayBuffer) {
+            const db = await getDB();
+            db.transaction('books', 'readwrite').objectStore('books').put(arrayBuffer, slug);
+        }
+        async function getBookFromDB(slug) {
+            const db = await getDB();
+            return new Promise((resolve) => {
+                const req = db.transaction('books', 'readonly').objectStore('books').get(slug);
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+            });
+        }
+
+        // --- 5. LECTEUR (MARCHE EN LIGNE ET HORS LIGNE) ---
         async function ouvrirLecteur(slug, uid) {
             document.getElementById('filigrane-texte').innerText = uid;
             const container = document.getElementById('pdf-render-container');
-            container.innerHTML = '<p style="text-align:center; color:#d4af5a;">Chargement du livre sécurisé...</p>';
+            container.innerHTML = '<p style="text-align:center; color:#d4af5a;">Chargement du livre...</p>';
             document.getElementById('lecteur-container').style.display = 'block';
 
             try {
-                const res = await fetch(`${WORKER_URL}/lire?client_id=${uid}&slug=${slug}`);
-                if (!res.ok) throw new Error("Accès refusé");
-                const arrayBuffer = await res.arrayBuffer();
+                let arrayBuffer = await getBookFromDB(slug);
+                
+                if (!arrayBuffer) {
+                    // SI PAS EN LOCAL, ON TÉLÉCHARGE ET ON SAUVEGARDE (UNE SEULE FOIS)
+                    const res = await fetch(`${WORKER_URL}/lire?client_id=${uid}&slug=${slug}`);
+                    if (!res.ok) throw new Error("Accès refusé");
+                    arrayBuffer = await res.arrayBuffer();
+                    await saveBookToDB(slug, arrayBuffer); // On enregistre pour le hors ligne
+                }
+
                 const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
                 container.innerHTML = ''; 
 
@@ -179,7 +194,7 @@
                     await page.render({ canvasContext: context, viewport: viewport }).promise;
                 }
             } catch (error) {
-                container.innerHTML = `<p style="color:red; text-align:center;">Erreur : Impossible de charger le livre.</p>`;
+                container.innerHTML = `<p style="color:red; text-align:center;">Impossible de charger le livre. Assurez-vous d'être connecté à internet pour la première lecture.</p>`;
             }
         }
 
@@ -188,13 +203,11 @@
             document.getElementById('lecteur-container').style.display = 'none';
         }
 
-        // Blocage de l'impression et du clic droit
+        // Bloquer clavier et clic droit
         document.addEventListener('keydown', function(e) {
             if (document.getElementById('lecteur-container').style.display === 'block') {
                 if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P' || e.key === 's' || e.key === 'S')) {
-                    e.preventDefault();
-                    alert("⛔ L'impression et le téléchargement sont désactivés.");
-                    return false;
+                    e.preventDefault(); alert("⛔ Impression et téléchargement désactivés.");
                 }
             }
         });
