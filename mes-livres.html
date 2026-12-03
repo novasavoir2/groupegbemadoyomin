@@ -126,5 +126,38 @@
 
         chargerLivres();
     </script>
+    <style>
+    /* Si quelqu'un essaie d'imprimer la page, tout devient invisible */
+    @media print {
+        body * {
+            display: none !important;
+        }
+    }
+</style>
+
+<script>
+    // Bloquer les raccourcis clavier quand le lecteur est ouvert
+    document.addEventListener('keydown', function(e) {
+        const lecteurOuvert = document.getElementById('lecteur-container').style.display === 'block';
+        
+        if (lecteurOuvert) {
+            // Bloquer Ctrl+P (Imprimer) et Ctrl+S (Enregistrer)
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P' || e.key === 's' || e.key === 'S')) {
+                e.preventDefault();
+                alert("⛔ La lecture est sécurisée. L'impression et le téléchargement sont désactivés pour protéger l'œuvre de l'auteur.");
+                return false;
+            }
+        }
+    });
+
+    // Bloquer le clic droit (menu contextuel) quand le lecteur est ouvert
+    document.addEventListener('contextmenu', function(e) {
+        const lecteurOuvert = document.getElementById('lecteur-container').style.display === 'block';
+        if (lecteurOuvert) {
+            e.preventDefault();
+            return false;
+        }
+    });
+</script>
 </body>
 </html>
