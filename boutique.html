@@ -1722,16 +1722,16 @@ document.addEventListener('DOMContentLoaded', function() {
                         }
                     },
                     onComplete: function(resp) {
-                        console.log("Réponse FedaPay :", resp);
-                        // "APPROVED" signifie que le paiement a réussi
-                        if (resp.reason === "APPROVED") {
-                            alert("✅ Paiement de 25 FCFA réussi ! Votre livre est prêt.");
+                        console.log("Réponse complète FedaPay :", resp); // Pour le débogage
+                        
+                        // On vérifie si le paiement est approuvé
+                        if (resp.reason === "APPROVED" || (resp.transaction && resp.transaction.status === "approved")) {
+                            // Pas d'alerte, on redirige direct
                             window.location.href = 'mes-livres.html';
                         } else {
-                            // Le client a annulé ou fermé la fenêtre
-                            alert("Paiement annulé ou échoué.");
+                            alert("Le paiement n'a pas abouti. Statut : " + (resp.reason || "Inconnu"));
                             btn.disabled = false;
-                            btn.innerHTML = "💳 Acheter le PDF";
+                            btn.innerHTML = "💳 Acheter le PDF (100 FCFA)";
                             btn.style.opacity = "1";
                         }
                     }
