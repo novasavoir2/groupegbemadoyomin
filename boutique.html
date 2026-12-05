@@ -1465,14 +1465,17 @@ section { padding-block: var(--espace-xl); }
       }
     }
 
-    function creerCarteProduitFirestore(p) {
+        function creerCarteProduitFirestore(p) {
       const carte = document.createElement('div');
       carte.className = 'produit-carte';
       carte.dataset.firestore = 'true';
       if (p.slug) carte.dataset.slug = p.slug;
       if (p.payant === true) carte.dataset.payant = 'true';
 
-      const prixAffiche = (typeof p.prix === 'number' && p.prix > 0) ? p.prix.toLocaleString('fr-FR') + ' FCFA' : null;
+      // On récupère les deux prix
+      const prixPhysique = (typeof p.prix === 'number' && p.prix > 0) ? p.prix.toLocaleString('fr-FR') + ' FCFA' : 'Prix sur demande';
+      const prixPDF = (typeof p.prixPDF === 'number' && p.prixPDF > 0) ? p.prixPDF.toLocaleString('fr-FR') + ' FCFA' : null;
+      
       const sansVisuel = p.sansVisuel === true || !p.image;
       const whatsappNum = (CONFIG.whatsappAdmin || '22967668799').replace(/\D/g, '');
       const msgWa = encodeURIComponent('Bonjour, je souhaite commander : ' + (p.titre || ''));
@@ -1483,28 +1486,29 @@ section { padding-block: var(--espace-xl); }
       if (sansVisuel) {
         carte.classList.add('sans-visuel');
         html += '<div class="produit-corps">';
-        html += '<span class="produit-titre">' + escapeHtml(p.titre || '') + '</span>';
-        if (p.description) html += '<p class="produit-desc">' + escapeHtml(p.description) + '</p>';
-        if (prixAffiche) html += '<span class="produit-prix">' + escapeHtml(prixAffiche) + '</span>';
-        else html += '<span class="produit-prix demande">Prix sur demande</span>';
-        html += '<a class="produit-cta" href="' + lienWa + '" target="_blank" rel="noopener">Commander sur WhatsApp</a>';
       } else {
         html += '<div class="produit-visuel shine">';
-        html += '<img class="img-cover" src="' + escapeHtml(p.image) + '" alt="' + escapeHtml(p.titre || '') + ' — BOKONON GBÊMADOYÔMIN" loading="lazy" width="600" height="800">';
+        html += '<img class="img-cover" src="' + escapeHtml(p.image) + '" alt="' + escapeHtml(p.titre || '') + '" loading="lazy">';
         html += '</div>';
         html += '<div class="produit-corps">';
-        html += '<span class="produit-titre">' + escapeHtml(p.titre || '') + '</span>';
-        if (p.description) html += '<p class="produit-desc">' + escapeHtml(p.description) + '</p>';
-        if (prixAffiche) html += '<span class="produit-prix">' + escapeHtml(prixAffiche) + '</span>';
-        else html += '<span class="produit-prix demande">Prix sur demande</span>';
-        html += '<a class="produit-cta" href="' + lienWa + '" target="_blank" rel="noopener">Commander sur WhatsApp</a>';
       }
 
-      // 🚀 AJOUT DU BOUTON D'ACHAT PDF POUR LES LIVRES
-      if (p.categorie === 'livres' && p.slug) {
-          html += `<button class="btn-achat-pdf" data-slug="${p.slug}" data-titre="${escapeHtml(p.titre)}" 
-                    style="margin-top: 8px; width: 100%; background: linear-gradient(135deg, var(--or-clair), var(--or-fonce)); color: var(--noir); border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; cursor: pointer; transition: 0.3s;">
-                    💳 Acheter le PDF
+      html += '<span class="produit-titre">' + escapeHtml(p.titre || '') + '</span>';
+      if (p.description) html += '<p class="produit-desc">' + escapeHtml(p.description) + '</p>';
+      
+      // Affichage Prix Physique (pour tous les produits)
+      html += '<span class="produit-prix" style="margin-bottom:5px;">Physique : ' + escapeHtml(prixPhysique) + '</span>';
+      
+      // Bouton WhatsApp (Physique)
+      html += '<a class="produit-cta" href="' + lienWa + '" target="_blank" rel="noopener">📚 Commander le livre physique</a>';
+
+      // 🚀 SI C'EST UN LIVRE ET QUE LE PDF EST DISPO
+      if (p.categorie === 'livres' && p.slug && p.pdfDisponible !== false && prixPDF) {
+          html += `<div style="border-top: 1px dashed var(--border-discret); margin-top: 10px; padding-top: 10px;"></div>`;
+          html += '<span class="produit-prix" style="color:var(--or-clair); margin-bottom:5px; display:block;">PDF : ' + escapeHtml(prixPDF) + '</span>';
+          html += `<button class="btn-achat-pdf" data-slug="${p.slug}" data-titre="${escapeHtml(p.titre)}" data-prix="${p.prixPDF}" 
+                    style="width: 100%; background: linear-gradient(135deg, var(--or-clair), var(--or-fonce)); color: var(--noir); border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; cursor: pointer;">
+                    💳 Acheter le PDF (${escapeHtml(prixPDF)})
                   </button>`;
       }
 
@@ -1694,27 +1698,30 @@ if ('serviceWorker' in navigator) {
         <button id="btn-auth-switch" style="background: none; border: none; color: #888; cursor: pointer; text-decoration: underline; font-size: 0.85rem;">Pas de compte ? S'inscrire</button>
     </div>
 </div>  
+<div id="auth-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 2000; align-items: center; justify-content: center;">
+    <div style="background: #111; padding: 30px; border-radius: 8px; border: 1px solid #b8922e; width: 90%; max-width: 400px; text-align: center; position: relative;">
+        <button id="btn-auth-fermer" style="position: absolute; top: 10px; right: 15px; background: none; border: none; color: white; font-size: 1.5rem; cursor: pointer;">✖</button>
+        <h2 style="color: #d4af5a; margin-bottom: 20px; font-family: 'Cinzel', serif;">Connexion</h2>
+        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Créez un compte pour retrouver vos livres.</p>
+        <input type="email" id="auth-email" placeholder="Votre Email" style="width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 4px; border: 1px solid #333; background: #000; color: white;">
+        <input type="password" id="auth-password" placeholder="Mot de passe" style="width: 100%; padding: 12px; margin-bottom: 20px; border-radius: 4px; border: 1px solid #333; background: #000; color: white;">
+        <button id="btn-auth-action" style="width: 100%; background: linear-gradient(135deg, #d4af5a, #8a6a1f); color: #000; border: none; padding: 12px; border-radius: 4px; font-weight: bold; cursor: pointer; margin-bottom: 10px;">Se connecter</button>
+        <button id="btn-auth-switch" style="background: none; border: none; color: #888; cursor: pointer; text-decoration: underline; font-size: 0.85rem;">Pas de compte ? S'inscrire</button>
+    </div>
+</div>
+
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const WORKER_URL = 'https://todaaa-pdf-worker.clavier12541.workers.dev';
     
-    // Initialisation Firebase
-    const firebaseConfig = {
-        apiKey: "AIzaSyBkn-26DnNoQBBfiR4-rRrPfOszW24KRRc",
-        authDomain: "groupe-gbemadoyomin.firebaseapp.com",
-        projectId: "groupe-gbemadoyomin",
-        storageBucket: "groupe-gbemadoyomin.firebasestorage.app",
-        messagingSenderId: "113133757650",
-        appId: "1:113133757650:web:71a07f05cca0e78e28390b"
-    };
-    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    if (!firebase.apps.length) firebase.initializeApp({ projectId: "groupe-gbemadoyomin" });
     const auth = firebase.auth();
 
-    // Gestion de la modale
     const modal = document.getElementById('auth-modal');
     let isLoginMode = true;
     let currentSlug = '';
     let currentTitre = '';
+    let currentPrix = 0;
 
     document.getElementById('btn-auth-fermer').onclick = () => modal.style.display = 'none';
     document.getElementById('btn-auth-switch').onclick = () => {
@@ -1723,7 +1730,6 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('btn-auth-action').innerText = isLoginMode ? 'Se connecter' : "S'inscrire";
     };
 
-    // Connexion / Inscription
     document.getElementById('btn-auth-action').onclick = async () => {
         const email = document.getElementById('auth-email').value;
         const pass = document.getElementById('auth-password').value;
@@ -1733,46 +1739,40 @@ document.addEventListener('DOMContentLoaded', function() {
         btn.innerText = "Chargement...";
         
         try {
-            if (isLoginMode) {
-                await auth.signInWithEmailAndPassword(email, pass);
-            } else {
-                await auth.createUserWithEmailAndPassword(email, pass);
-            }
+            if (isLoginMode) await auth.signInWithEmailAndPassword(email, pass);
+            else await auth.createUserWithEmailAndPassword(email, pass);
+            
             modal.style.display = 'none';
             btn.innerText = isLoginMode ? 'Se connecter' : "S'inscrire";
-            // Une fois connecté, on lance le paiement
-            lancerPaiement(currentSlug, currentTitre);
+            lancerPaiement(currentSlug, currentTitre, currentPrix);
         } catch (error) {
             alert("Erreur : " + error.message);
             btn.innerText = isLoginMode ? 'Se connecter' : "S'inscrire";
         }
     };
 
-    // Clic sur le bouton Acheter
     document.addEventListener('click', function(e) {
         if (e.target && e.target.classList.contains('btn-achat-pdf')) {
             const btn = e.target;
             currentSlug = btn.dataset.slug;
             currentTitre = btn.dataset.titre;
+            currentPrix = parseInt(btn.dataset.prix, 10); // PREND LE PRIX DU BOUTON
 
             if (!auth.currentUser) {
-                // Pas connecté, on affiche la modale
                 modal.style.display = 'flex';
             } else {
-                // Déjà connecté, on lance direct
-                lancerPaiement(currentSlug, currentTitre);
+                lancerPaiement(currentSlug, currentTitre, currentPrix);
             }
         }
     });
 
-    // Fonction de paiement
-    function lancerPaiement(slug, titre) {
+    function lancerPaiement(slug, titre, prix) {
         const clientId = auth.currentUser.uid;
         
         FedaPay.init({
             public_key: 'pk_live_CoLnKdUzwo059EqXDngEruTw',
             transaction: {
-                amount: 100000,
+                amount: prix, // LE PRIX EST MAINTENANT CORRECT
                 description: 'Achat PDF : ' + titre,
                 metadata: { slug_livre: slug, client_id: clientId }
             },
