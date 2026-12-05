@@ -872,9 +872,19 @@ h1, h2, h3 { font-family: var(--font-titres); font-weight: 700; color: var(--bla
             </select>
           </div>
           <div class="form-group">
-            <label>Prix (FCFA)</label>
-            <input type="number" id="prdPrix" min="0" step="500" placeholder="0 = Prix sur demande" value="0">
-            <div class="hint">Laissez 0 pour « Prix sur demande ».</div>
+            <label>Prix Physique (FCFA)</label>
+            <input type="number" id="prdPrix" min="0" step="1" placeholder="Ex: 20000" value="0">
+          </div>
+          <div class="form-group">
+            <label>Prix PDF (FCFA)</label>
+            <input type="number" id="prdPrixPDF" min="0" step="1" placeholder="Ex: 20489" value="0">
+          </div>
+          <div class="form-group">
+            <label>Le PDF est-il disponible ?</label>
+            <select id="prdPdfDispo">
+              <option value="true">✅ Oui (Bouton Acheter PDF visible)</option>
+              <option value="false">🚫 Non (Livre physique seulement)</option>
+            </select>
           </div>
           <div class="form-group">
             <label>Ordre d'affichage</label>
@@ -2662,6 +2672,8 @@ async function editProduit(id) {
     document.getElementById('prdSlug').value = d.slug || '';
     document.getElementById('prdCategorie').value = d.categorie || '';
     document.getElementById('prdPrix').value = typeof d.prix === 'number' ? d.prix : 0;
+    document.getElementById('prdPrixPDF').value = d.prixPDF || 0;
+    document.getElementById('prdPdfDispo').value = d.pdfDisponible !== false ? 'true' : 'false';
     document.getElementById('prdOrdre').value = typeof d.ordre === 'number' ? d.ordre : 100;
     document.getElementById('prdDescription').value = d.description || '';
     document.getElementById('prdImage').value = d.image || '';
@@ -2694,6 +2706,8 @@ document.getElementById('formProduit').addEventListener('submit', async (e) => {
     slug: document.getElementById('prdSlug').value.trim(),
     categorie: document.getElementById('prdCategorie').value,
     prix: parseInt(document.getElementById('prdPrix').value, 10) || 0,
+    prixPDF: parseInt(document.getElementById('prdPrixPDF').value, 10) || 0,
+    pdfDisponible: document.getElementById('prdPdfDispo').value === 'true',
     ordre: parseInt(document.getElementById('prdOrdre').value, 10) || 0,
     description: document.getElementById('prdDescription').value.trim(),
     image: document.getElementById('prdImage').value.trim(),
