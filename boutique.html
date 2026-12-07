@@ -1465,7 +1465,7 @@ section { padding-block: var(--espace-xl); }
       }
     }
 
-        function creerCarteProduitFirestore(p) {
+         function creerCarteProduitFirestore(p) {
       const carte = document.createElement('div');
       carte.className = 'produit-carte';
       carte.dataset.firestore = 'true';
@@ -1499,8 +1499,12 @@ section { padding-block: var(--espace-xl); }
       // Affichage Prix Physique (pour tous les produits)
       html += '<span class="produit-prix" style="margin-bottom:5px;">Physique : ' + escapeHtml(prixPhysique) + '</span>';
       
-      // Bouton WhatsApp (Physique)
-      html += '<a class="produit-cta" href="' + lienWa + '" target="_blank" rel="noopener">📚 Commander le livre physique</a>';
+      // 🚀 BOUTON WHATSAPP INTELLIGENT
+      let texteBoutonWa = "🛍️ Commander sur WhatsApp";
+      if (p.categorie === 'livres') {
+          texteBoutonWa = "📚 Commander le livre physique";
+      }
+      html += '<a class="produit-cta" href="' + lienWa + '" target="_blank" rel="noopener">' + texteBoutonWa + '</a>';
 
       // 🚀 SI C'EST UN LIVRE ET QUE LE PDF EST DISPO
       if (p.categorie === 'livres' && p.slug && p.pdfDisponible !== false && prixPDF) {
