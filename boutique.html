@@ -1465,7 +1465,7 @@ section { padding-block: var(--espace-xl); }
       }
     }
 
-         function creerCarteProduitFirestore(p) {
+    function creerCarteProduitFirestore(p) {
       const carte = document.createElement('div');
       carte.className = 'produit-carte';
       carte.dataset.firestore = 'true';
@@ -1496,10 +1496,10 @@ section { padding-block: var(--espace-xl); }
       html += '<span class="produit-titre">' + escapeHtml(p.titre || '') + '</span>';
       if (p.description) html += '<p class="produit-desc">' + escapeHtml(p.description) + '</p>';
       
-      // Affichage Prix Physique (pour tous les produits)
+      // Affichage Prix Physique
       html += '<span class="produit-prix" style="margin-bottom:5px;">Physique : ' + escapeHtml(prixPhysique) + '</span>';
       
-      // 🚀 BOUTON WHATSAPP INTELLIGENT
+      // Bouton WhatsApp (Intelligent)
       let texteBoutonWa = "🛍️ Commander sur WhatsApp";
       if (p.categorie === 'livres') {
           texteBoutonWa = "📚 Commander le livre physique";
@@ -1510,10 +1510,20 @@ section { padding-block: var(--espace-xl); }
       if (p.categorie === 'livres' && p.slug && p.pdfDisponible !== false && prixPDF) {
           html += `<div style="border-top: 1px dashed var(--border-discret); margin-top: 10px; padding-top: 10px;"></div>`;
           html += '<span class="produit-prix" style="color:var(--or-clair); margin-bottom:5px; display:block;">PDF : ' + escapeHtml(prixPDF) + '</span>';
+          
+          // Bouton FedaPay (Afrique de l'Ouest)
           html += `<button class="btn-achat-pdf" data-slug="${p.slug}" data-titre="${escapeHtml(p.titre)}" data-prix="${p.prixPDF}" 
-                    style="width: 100%; background: linear-gradient(135deg, var(--or-clair), var(--or-fonce)); color: var(--noir); border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; cursor: pointer;">
+                    style="width: 100%; background: linear-gradient(135deg, var(--or-clair), var(--or-fonce)); color: var(--noir); border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; cursor: pointer; margin-bottom: 8px;">
                     💳 Acheter le PDF (${escapeHtml(prixPDF)})
                   </button>`;
+
+          // 🚀 Bouton PayPal (International - Mitch)
+          const prixEuros = Math.ceil(p.prixPDF / 655); // Conversion approximative
+          html += `<a href="https://www.paypal.me/RAGBEHOUNTONDJI/${prixEuros}EUR" target="_blank" rel="noopener" 
+                    style="display: block; width: 100%; text-align: center; background: #0070ba; color: white; border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; text-decoration: none; cursor: pointer;">
+                    💳 Payer par carte (${prixEuros}€) via PayPal
+                  </a>`;
+          html += `<p style="font-size: 0.65rem; color: var(--text-discret); margin-top: 5px;">Après paiement, demandez votre code d'accès sur WhatsApp.</p>`;
       }
 
       html += '</div>';
@@ -1690,17 +1700,6 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 
-<div id="auth-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 2000; align-items: center; justify-content: center;">
-    <div style="background: #111; padding: 30px; border-radius: 8px; border: 1px solid #b8922e; width: 90%; max-width: 400px; text-align: center; position: relative;">
-        <button id="btn-auth-fermer" style="position: absolute; top: 10px; right: 15px; background: none; border: none; color: white; font-size: 1.5rem; cursor: pointer;">✖</button>
-        <h2 style="color: #d4af5a; margin-bottom: 20px; font-family: 'Cinzel', serif;">Connexion requise</h2>
-        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Créez un compte pour retrouver vos livres sur tous vos appareils.</p>
-        <input type="email" id="auth-email" placeholder="Votre Email" style="width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 4px; border: 1px solid #333; background: #000; color: white;">
-        <input type="password" id="auth-password" placeholder="Mot de passe" style="width: 100%; padding: 12px; margin-bottom: 20px; border-radius: 4px; border: 1px solid #333; background: #000; color: white;">
-        
-        <button id="btn-auth-action" style="width: 100%; background: linear-gradient(135deg, #d4af5a, #8a6a1f); color: #000; border: none; padding: 12px; border-radius: 4px; font-weight: bold; cursor: pointer; margin-bottom: 10px;">Se connecter</button>
-        <button id="btn-auth-switch" style="background: none; border: none; color: #888; cursor: pointer; text-decoration: underline; font-size: 0.85rem;">Pas de compte ? S'inscrire</button>
-    </div>
 </div>  
 <div id="auth-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 2000; align-items: center; justify-content: center;">
     <div style="background: #111; padding: 30px; border-radius: 8px; border: 1px solid #b8922e; width: 90%; max-width: 400px; text-align: center; position: relative;">
