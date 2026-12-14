@@ -3135,54 +3135,48 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
 document.getElementById('formAcces').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = document.getElementById('btnSaveAcc');
+  
   const titre = document.getElementById('accTitre').value.trim();
   const type = document.getElementById('accType').value;
   const lien = document.getElementById('accLien').value.trim();
+  const slugLivre = document.getElementById('accSlugLivre').value.trim(); // C'est ici qu'on récupère le slug
   const duree = parseInt(document.getElementById('accDuree').value, 10) || 0;
   const usageUnique = document.getElementById('accUsageUnique').value === 'true';
-  const codeManuel = document.getElementById('accCodeManuel').value.trim();
   const email = document.getElementById('accEmail').value.trim();
   const note = document.getElementById('accNote').value.trim();
+  let codeFinal = document.getElementById('accCodeManuel').value.trim();
 
-  if (!titre || !lien) { toast('warning', 'Champs manquants', 'Titre et lien obligatoires.'); return; }
+  if (!titre || !lien || !slugLivre) {
+    toast('warning', 'Champs manquants', 'Titre, lien et slug du livre sont obligatoires.');
+    return;
+  }
 
-  let code = codeManuel || genererCode(type);
+  if (!codeFinal) {
+    codeFinal = genererCode(type);
+  }
+
   setLoading(btn, true, 'Génération…');
   try {
-    const existing = await db.collection('acces').doc(code).get();
-    if (existing.exists) {
-      if (!codeManuel) {
-        code = genererCode(type) + Math.floor(Math.random() * 100);
-      } else {
-        toast('error', 'Code déjà utilisé', 'Choisissez un autre code.');
-        setLoading(btn, false);
-        return;
-      }
-    }
-
     const data = {
-      titre: titre, type: type, lien: lien,
-      actif: true, utilise: false,
+      titre: titre,
+      type: type,
+      lien: lien,
+      slug_livre: slugLivre, // ON ENREGISTRE LE SLUG ICI
+      duree: duree,
       usageUnique: usageUnique,
-      dureeValidite: duree,
-      email: email, note: note,
-      dateCreation: firebase.firestore.FieldValue.serverTimestamp(),
-      dateUtilisation: null
+      code: codeFinal,
+      email: email,
+      note: note,
+      statut: 'actif',
+      dateCreation: firebase.firestore.FieldValue.serverTimestamp()
     };
-    if (duree > 0) {
-      const exp = new Date();
-      exp.setDate(exp.getDate() + duree);
-      data.dateExpiration = firebase.firestore.Timestamp.fromDate(exp);
-    } else {
-      data.dateExpiration = null;
-    }
 
-    await db.collection('acces').doc(code).set(data);
-    toast('success', 'Code créé : ' + code, 'Copiez-le et envoyez-le au client.');
+    await db.collection('acces').doc(codeFinal).set(data);
+    
+    toast('success', 'Code généré ✅', 'Le code est : ' + codeFinal);
     document.getElementById('formAcces').reset();
-    document.getElementById('accDuree').value = '0';
-    document.getElementById('accUsageUnique').value = 'true';
-    loadAcces();
+    if(typeof loadAcces === 'function') loadAcces();
+    
   } catch (err) {
     toast('error', 'Erreur', err.message);
   } finally {
