@@ -95,7 +95,9 @@
         
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
+        // 🚀 AJOUT DU LIVRE TEST EN PREMIER
         const tousLesLivres = [
+            { slug: 'livre-test', titre: '🎁 Livre Test (Gratuit)' },
             { slug: 'livre-du-fa', titre: 'Le Livre du Fa' }, { slug: 'vodoun-dan', titre: 'Vodoun Dan' },
             { slug: 'Le-vodoun', titre: 'Le Vodoun' }, { slug: '09-archetypes', titre: 'Les 09 Archétypes' },
             { slug: 'cle-des-naissances', titre: 'La Clé des Naissances' }, { slug: 'cle-naissances', titre: 'La Clé des Naissances' },
@@ -115,32 +117,29 @@
             const btnDeco = document.getElementById('btn-deconnexion');
             const zoneCode = document.getElementById('zone-code');
 
-            if (!user) {
+            if (user) {
+                btnDeco.style.display = 'block';
+                zoneCode.style.display = 'block'; // On affiche la zone de code si connecté
+            } else {
                 btnDeco.style.display = 'none';
                 zoneCode.style.display = 'none'; // On cache la zone de code si pas connecté
-                
-                zone.innerHTML = `
-                    <div class="auth-box">
-                        <h2 style="color: #d4af5a; margin-bottom: 20px;">Connexion</h2>
-                        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Connectez-vous pour retrouver vos livres hors ligne.</p>
-                        <input type="email" id="login-email" placeholder="Votre Email">
-                        <input type="password" id="login-password" placeholder="Mot de passe">
-                        <button id="btn-login">Se connecter</button>
-                    </div>
-                `;
-                document.getElementById('btn-login').onclick = async () => {
-                    try { await auth.signInWithEmailAndPassword(document.getElementById('login-email').value, document.getElementById('login-password').value); } 
-                    catch(e) { alert("Erreur : " + e.message); }
-                };
-                return;
             }
 
-            btnDeco.style.display = 'block';
-            zoneCode.style.display = 'block'; // On affiche la zone de code quand le client est connecté
             zone.innerHTML = '<p style="text-align:center;">Chargement de vos livres...</p>';
             let html = '', aDesLivres = false;
 
             for (let livre of tousLesLivres) {
+                
+                // 🚀 EXCEPTION : LE LIVRE TEST EST TOUJOURS DISPONIBLE
+                if (livre.slug === 'livre-test') {
+                    aDesLivres = true;
+                    const uid = user ? user.uid : 'visiteur'; // ID spécial pour les visiteurs non connectés
+                    html += `<div class="livre-card" style="border-color: #22c55e;"><div><h3 class="livre-titre">${livre.titre}</h3><span style="color: #4CAF50; font-size: 0.85rem;">✅ Gratuit</span></div><button class="btn-lire" onclick="ouvrirLecteur('${livre.slug}', '${uid}')">📖 Tester</button></div>`;
+                    continue;
+                }
+
+                if (!user) continue; // Pour les autres livres, l'utilisateur doit être connecté
+
                 try {
                     // ON VÉRIFIE DANS LE NAVIGATEUR D'ABORD
                     const dbBook = await getBookFromDB(livre.slug);
@@ -165,6 +164,23 @@
             } else {
                 zone.innerHTML = html;
             }
+
+            // Si pas connecté, on ajoute le formulaire de connexion en dessous
+            if (!user) {
+                 zone.innerHTML += `
+                    <div class="auth-box">
+                        <h2 style="color: #d4af5a; margin-bottom: 20px;">Connexion</h2>
+                        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Connectez-vous pour retrouver vos livres.</p>
+                        <input type="email" id="login-email" placeholder="Votre Email">
+                        <input type="password" id="login-password" placeholder="Mot de passe">
+                        <button id="btn-login">Se connecter</button>
+                    </div>
+                `;
+                document.getElementById('btn-login').onclick = async () => {
+                    try { await auth.signInWithEmailAndPassword(document.getElementById('login-email').value, document.getElementById('login-password').value); } 
+                    catch(e) { alert("Erreur : " + e.message); }
+                };
+            }
         });
 
         // --- 4. FONCTION POUR ACTIVER LE CODE (PAYPAL / WAVE) ---
@@ -183,7 +199,6 @@
             msg.innerText = "Vérification du code...";
 
             try {
-                // 1. On cherche le code dans Firestore (là où l'Admin l'a enregistré)
                 const docRef = db.collection('acces').doc(code);
                 const docSnap = await docRef.get();
 
@@ -203,13 +218,11 @@
 
                 const slugLivre = data.slug_livre;
 
-                // 2. On donne l'accès dans la Realtime Database (pour que le Worker le voie)
                 await rtdb.ref(`clients/${auth.currentUser.uid}/livres/${slugLivre}`).set({
                     statut: 'actif',
                     date_achat: new Date().toISOString()
                 });
 
-                // 3. On marque le code comme utilisé dans Firestore
                 await docRef.update({ statut: 'utilise' });
 
                 msg.style.color = "#4ade80";
