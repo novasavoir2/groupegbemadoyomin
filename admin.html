@@ -280,7 +280,7 @@ h1, h2, h3 { font-family: var(--font-titres); font-weight: 700; color: var(--bla
 <body>
 
 <!-- ⚡ CHAMP CACHÉ POUR LE TÉLÉVERSEMENT CLOUDINARY -->
-<input type="file" id="cloudinaryInput" accept="image/*" style="display: none;">
+<input type="file" id="cloudinaryInput" accept="image/*,video/*" style="display: none;">
 <header class="admin-header">
   <div class="conteneur admin-header-inner">
     <div class="admin-logo">
@@ -3441,57 +3441,87 @@ const CLOUDINARY_UPLOAD_PRESET = 'test_ong';
  * @param {string} targetId L'ID du champ cible (ex: 'evImagesList', 'phUrl')
  * @param {boolean} isMultiple Vrai si on téléverse plusieurs images à la fois
  */
+// 🚀 FONCTION D'UPLOAD VERS CLOUDINARY AVEC PROGRESSION
+// ============================================================
+// FONCTION D'UPLOAD VERS CLOUDINARY (PROGRESSIVE)
+// ============================================================
 function uploadToCloudinary(targetId, isMultiple) {
-  const input = document.getElementById('cloudinaryInput');
-  input.value = ''; // Réinitialiser l'input
-  input.multiple = isMultiple;
-  
-  input.onchange = async (e) => {
-    const files = e.target.files;
-    if (!files.length) return;
-
-    toast('info', 'Téléversement...', 'Envoi de ' + files.length + ' image(s)');
-    let successCount = 0;
-
-    // On boucle sur chaque image choisie
-    for (const file of files) {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
-
-      try {
-        const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
-          method: 'POST',
-          body: formData
-        });
-        
-        const data = await res.json();
-        
-        if (data.secure_url) {
-          successCount++;
-          // Si c'est un champ de type "liste" (plusieurs images possibles)
-          if (targetId.endsWith('List') || targetId === 'evImagesList' || targetId === 'acImagesList' || targetId === 'ongImagesList') {
-            addImageRow(document.getElementById(targetId), data.secure_url);
-          } 
-          // Si c'est un champ unique (une seule image)
-          else {
-            const inputField = document.getElementById(targetId);
-            if (inputField) inputField.value = data.secure_url;
-          }
-        }
-      } catch (err) {
-        toast('error', 'Erreur', 'Impossible de téléverser ' + file.name);
-      }
-    }
+    const input = document.getElementById('cloudinaryInput');
+    input.value = ''; 
+    input.multiple = isMultiple;
     
-    if (successCount > 0) {
-      toast('success', 'Terminé !', successCount + ' image(s) ajoutée(s) avec succès.');
-    }
-  };
-  
-  input.click(); // Ouvre la fenêtre des fichiers
-}
+    input.onchange = async (e) => {
+        const files = e.target.files;
+        if (!files.length) return;
 
+        const uploaderBox = document.getElementById('global-uploader');
+        const uploaderText = document.getElementById('global-uploader-text');
+        const uploaderBar = document.getElementById('global-uploader-bar');
+        
+        uploaderBox.style.display = 'block';
+        uploaderBar.style.width = '0%';
+
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+            uploaderText.innerText = `Téléversement (${i + 1}/${files.length}) : ${file.name}`;
+
+            const formData = new FormData();
+            formData.append('file', file);
+            // ⚠️ Vérifie que c'est bien 'todaaa_unsigned' ici
+            formData.append('upload_preset', 'todaaa_unsigned'); 
+
+            await new Promise((resolve) => {
+                const xhr = new XMLHttpRequest();
+                // L'endpoint /auto/upload gère à la fois les images et les vidéos
+                xhr.open('POST', 'https://api.cloudinary.com/v1_1/bvcdjwg7/auto/upload', true);
+
+                xhr.upload.onprogress = function(event) {
+                    if (event.lengthComputable) {
+                        const percentComplete = Math.round((event.loaded / event.total) * 100);
+                        uploaderBar.style.width = percentComplete + '%';
+                    }
+                };
+
+                xhr.onload = function() {
+                    if (xhr.status === 200) {
+                        const data = JSON.parse(xhr.responseText);
+                        const url = data.secure_url;
+
+                        // On insère le lien dans le formulaire
+                        if (targetId.endsWith('List')) {
+                            if (file.type.includes('video')) {
+                                addVideoRow(document.getElementById(targetId), url);
+                            } else {
+                                addImageRow(document.getElementById(targetId), url);
+                            }
+                        } else {
+                            document.getElementById(targetId).value = url;
+                        }
+                    } else {
+                        toast('error', 'Erreur d\'upload', 'Vérifiez votre preset Cloudinary.');
+                    }
+                    resolve(); 
+                };
+
+                xhr.onerror = function() {
+                    toast('error', 'Erreur réseau', 'Impossible de téléverser le fichier.');
+                    resolve();
+                };
+
+                xhr.send(formData);
+            });
+        }
+
+        setTimeout(() => {
+            uploaderBox.style.display = 'none';
+            uploaderBar.style.width = '0%';
+        }, 1000);
+        
+        toast('success', 'Upload terminé', 'Le lien a été inséré automatiquement.');
+    };
+    
+    input.click();
+}
 // ============================================================
 // ONG — ACTIONS (collection "ong_actions")
 // ============================================================
@@ -3965,6 +3995,15 @@ function resetDecouvrirForm() {
 document.getElementById('decShowArchived')?.addEventListener('change', loadDecouvrir);
   
 </script>
-
+<!-- 🚀 BARRE DE PROGRESSION UPLOAD -->
+<div id="global-uploader" style="display: none; position: fixed; bottom: 20px; right: 20px; background: #161616; border: 1px solid #b8922e; padding: 15px 20px; border-radius: 8px; z-index: 9999; box-shadow: 0 10px 30px rgba(0,0,0,0.5); min-width: 250px;">
+    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
+        <span class="spinner" style="border-color: #b8922e; border-top-color: transparent;"></span>
+        <strong style="color: #d4af5a; font-size: 0.85rem;" id="global-uploader-text">Téléversement...</strong>
+    </div>
+    <div style="width: 100%; background: #333; border-radius: 4px; height: 6px; overflow: hidden;">
+        <div id="global-uploader-bar" style="width: 0%; height: 100%; background: #b8922e; transition: width 0.3s ease;"></div>
+    </div>
+</div>
 </body>
 </html>
