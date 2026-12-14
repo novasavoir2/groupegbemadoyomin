@@ -1506,24 +1506,32 @@ section { padding-block: var(--espace-xl); }
       }
       html += '<a class="produit-cta" href="' + lienWa + '" target="_blank" rel="noopener">' + texteBoutonWa + '</a>';
 
-      // 🚀 SI C'EST UN LIVRE ET QUE LE PDF EST DISPO
+      // 🚀 BOUTON D'ACHAT PDF
       if (p.categorie === 'livres' && p.slug && p.pdfDisponible !== false && prixPDF) {
-          html += `<div style="border-top: 1px dashed var(--border-discret); margin-top: 10px; padding-top: 10px;"></div>`;
-          html += '<span class="produit-prix" style="color:var(--or-clair); margin-bottom:5px; display:block;">PDF : ' + escapeHtml(prixPDF) + '</span>';
           
-          // Bouton FedaPay (Afrique de l'Ouest)
-          html += `<button class="btn-achat-pdf" data-slug="${p.slug}" data-titre="${escapeHtml(p.titre)}" data-prix="${p.prixPDF}" 
-                    style="width: 100%; background: linear-gradient(135deg, var(--or-clair), var(--or-fonce)); color: var(--noir); border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; cursor: pointer; margin-bottom: 8px;">
-                    💳 Acheter le PDF (${escapeHtml(prixPDF)})
-                  </button>`;
+          // Si c'est le livre test (gratuit), bouton vert
+          if (p.slug === 'livre-test') {
+              html += `<div style="border-top: 1px dashed var(--border-discret); margin-top: 10px; padding-top: 10px;"></div>`;
+              html += `<a href="mes-livres.html" style="display: block; width: 100%; text-align: center; background: #22c55e; color: white; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; text-decoration: none;">📖 Tester le lecteur gratuitement</a>`;
+          } 
+          // Pour les autres livres payants
+          else {
+              html += `<div style="border-top: 1px dashed var(--border-discret); margin-top: 10px; padding-top: 10px;"></div>`;
+              html += '<span class="produit-prix" style="color:var(--or-clair); margin-bottom:5px; display:block;">PDF : ' + escapeHtml(prixPDF) + '</span>';
+              
+              // Bouton FedaPay
+              html += `<button class="btn-achat-pdf" data-slug="${p.slug}" data-titre="${escapeHtml(p.titre)}" data-prix="${p.prixPDF}" 
+                        style="width: 100%; background: linear-gradient(135deg, var(--or-clair), var(--or-fonce)); color: var(--noir); border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; cursor: pointer; margin-bottom: 8px;">
+                        💳 Acheter le PDF (${escapeHtml(prixPDF)})
+                      </button>`;
 
-          // 🚀 Bouton PayPal (International - Mitch)
-          const prixEuros = Math.ceil(p.prixPDF / 655); // Conversion approximative
-          html += `<a href="https://www.paypal.me/RAGBEHOUNTONDJI/${prixEuros}EUR" target="_blank" rel="noopener" 
-                    style="display: block; width: 100%; text-align: center; background: #0070ba; color: white; border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; text-decoration: none; cursor: pointer;">
-                    💳 Payer par carte (${prixEuros}€) via PayPal
-                  </a>`;
-          html += `<p style="font-size: 0.65rem; color: var(--text-discret); margin-top: 5px;">Après paiement, demandez votre code d'accès sur WhatsApp.</p>`;
+              // Bouton PayPal
+              const prixEuros = Math.ceil(p.prixPDF / 655);
+              html += `<a href="https://www.paypal.me/RAGBEHOUNTONDJI/${prixEuros}EUR" target="_blank" rel="noopener" 
+                        style="display: block; width: 100%; text-align: center; background: #0070ba; color: white; border: none; padding: 10px; border-radius: 3px; font-weight: 700; font-size: 0.8rem; text-decoration: none; cursor: pointer;">
+                        💳 Payer par carte (${prixEuros}€) via PayPal
+                      </a>`;
+          }
       }
 
       html += '</div>';
