@@ -1771,12 +1771,14 @@ document.addEventListener('DOMContentLoaded', function() {
       fields.set('statut', statut || 'demande créée');
       fields.set('message', 'Vérifie cette demande dans PayPal. La déclaration du client ne prouve pas la réception du paiement. Ouvre admin.html > Accès payant.');
       fields.set('_url', window.location.href);
-      const response = await fetch('https://formsubmit.co/ajax/' + encodeURIComponent(EMAIL_VENDEUR), {
+      // FormSubmit's documented endpoint uses the e-mail address literally in the path.
+      const response = await fetch('https://formsubmit.co/ajax/' + EMAIL_VENDEUR, {
         method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: fields.toString()
       });
+      const raw = await response.text();
       let result = {};
-      try { result = await response.json(); } catch (_) {}
-      if (!response.ok || !(result.success === true || result.success === 'true')) throw new Error(result.message || 'FormSubmit n’a pas confirmé l’envoi.');
+      try { result = JSON.parse(raw); } catch (_) {}
+      if (!response.ok || !(result.success === true || result.success === 'true')) throw new Error(result.message || raw.slice(0, 240) || 'FormSubmit HTTP ' + response.status);
       return result;
     }
     function preparerWhatsAppDemande() {
