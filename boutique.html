@@ -1759,25 +1759,26 @@ document.addEventListener('DOMContentLoaded', function() {
     const EMAIL_VENDEUR = 'groupe.gbemadoyomin@gmail.com';
     const EMAIL_CONTACT = 'cabinetgbemadoyomin@gmail.com';
     async function envoyerAlertePaypalVendeurs(sujet, nom, email, titre, montantXof, montantEur, statut) {
-      const fields = new URLSearchParams();
-      fields.set('_subject', sujet);
-      fields.set('_cc', EMAIL_CONTACT);
-      fields.set('_replyto', email || '');
-      fields.set('email', email || '');
-      fields.set('nom_client', nom || 'Non renseigné');
-      fields.set('email_client', email || 'Non renseigné');
-      fields.set('produit', titre || 'Produit numérique');
-      fields.set('montant', Number(montantXof || 0).toLocaleString('fr-FR') + ' FCFA / ' + Number(montantEur || 0) + ' EUR');
-      fields.set('statut', statut || 'demande créée');
-      fields.set('message', 'Vérifie cette demande dans PayPal. La déclaration du client ne prouve pas la réception du paiement. Ouvre admin.html > Accès payant.');
-      fields.set('_url', window.location.href);
+      const fields = {
+        _subject: sujet,
+        _cc: EMAIL_CONTACT,
+        _replyto: email || '',
+        email: email || '',
+        nom_client: nom || 'Non renseigné',
+        email_client: email || 'Non renseigné',
+        produit: titre || 'Produit numérique',
+        montant: Number(montantXof || 0).toLocaleString('fr-FR') + ' FCFA / ' + Number(montantEur || 0) + ' EUR',
+        statut: statut || 'demande créée',
+        message: 'Vérifie cette demande dans PayPal. La déclaration du client ne prouve pas la réception du paiement. Ouvre admin.html > Accès payant.',
+        _url: window.location.href
+      };
       // FormSubmit's documented endpoint uses the e-mail address literally in the path.
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 20000);
       let response, raw;
       try {
         response = await fetch('https://formsubmit.co/ajax/' + EMAIL_VENDEUR, {
-          method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: fields.toString(), signal: controller.signal
+          method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(fields), signal: controller.signal
         });
         raw = await response.text();
       } catch (error) {
