@@ -1772,12 +1772,26 @@ document.addEventListener('DOMContentLoaded', function() {
       fields.set('message', 'Vérifie cette demande dans PayPal. La déclaration du client ne prouve pas la réception du paiement. Ouvre admin.html > Accès payant.');
       fields.set('_url', window.location.href);
       // FormSubmit's documented endpoint uses the e-mail address literally in the path.
-      const response = await fetch('https://formsubmit.co/ajax/' + EMAIL_VENDEUR, {
-        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: fields.toString()
-      });
-      const raw = await response.text();
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 20000);
+      let response, raw;
+      try {
+        response = await fetch('https://formsubmit.co/ajax/' + EMAIL_VENDEUR, {
+          method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: fields.toString(), signal: controller.signal
+        });
+        raw = await response.text();
+      } catch (error) {
+        if (error.name === 'AbortError') throw new Error('Le service e-mail ne répond pas après 20 secondes. La demande reste enregistrée dans le site.');
+        throw new Error('Connexion au service e-mail impossible : ' + (error.message || 'vérifie la connexion Internet.'));
+      } finally { clearTimeout(timeoutId); }
       let result = {};
       try { result = JSON.parse(raw); } catch (_) {}
+      const responseMessage = String(result.message || raw || '');
+      if (/needs?\s+activation|activate\s+form|activation\s+link/i.test(responseMessage)) {
+        const activationError = new Error('Le vendeur doit activer une fois FormSubmit depuis l’e-mail envoyé à sa boîte. La demande, elle, est bien enregistrée.');
+        activationError.formActivationRequired = true;
+        throw activationError;
+      }
       if (!response.ok || !(result.success === true || result.success === 'true')) throw new Error(result.message || raw.slice(0, 240) || 'FormSubmit HTTP ' + response.status);
       return result;
     }
@@ -1855,18 +1869,20 @@ document.addEventListener('DOMContentLoaded', function() {
           statut: 'demande_creee', dateCreation: firebase.firestore.FieldValue.serverTimestamp()
         });
         localStorage.setItem('gg_paypal_demande_' + paypalProduct.slug + '_' + email, paypalRequestRef.id);
-        let emailAlerteOk = false;
+        let emailAlerteOk = false, activationFormulaireRequise = false;
         try {
           await envoyerAlertePaypalVendeurs('Nouvelle demande PayPal — ' + paypalProduct.titre, nom, email, paypalProduct.titre, paypalProduct.prixXof, paypalProduct.prixEur, 'Le client a lancé une demande; paiement non confirmé');
           emailAlerteOk = true;
-        } catch (emailErr) { console.warn('Alerte e-mail FormSubmit:', emailErr); }
+        } catch (emailErr) { activationFormulaireRequise = !!emailErr.formActivationRequired; console.warn('Alerte e-mail FormSubmit:', emailErr); }
         document.getElementById('paypal-demande-payer').href = 'https://www.paypal.me/RAGBEHOUNTONDJI/' + paypalProduct.prixEur + 'EUR';
         document.getElementById('paypal-demande-payer').style.display = 'block';
         document.getElementById('paypal-demande-signaler').style.display = 'block';
         preparerWhatsAppDemande();
         document.getElementById('paypal-demande-statut').textContent = emailAlerteOk
           ? 'Demande enregistrée et alerte envoyée au vendeur. Tu peux ouvrir PayPal.'
-          : 'Demande enregistrée dans le site. L’alerte e-mail n’a pas été confirmée ; utilise WhatsApp si nécessaire, puis ouvre PayPal.';
+          : (activationFormulaireRequise
+              ? 'Demande enregistrée. Le vendeur doit activer une fois les alertes e-mail ; utilise WhatsApp en attendant si nécessaire.'
+              : 'Demande enregistrée dans le site. L’alerte e-mail n’a pas été confirmée ; utilise WhatsApp si nécessaire, puis ouvre PayPal.');
         btn.style.display = 'none';
       } catch (err) {
         console.error('Demande PayPal non enregistrée:', err);
@@ -1880,15 +1896,17 @@ document.addEventListener('DOMContentLoaded', function() {
         await paypalRequestRef.update({ statut: 'paiement_signale', dateSignalement: firebase.firestore.FieldValue.serverTimestamp() });
         const email = document.getElementById('paypal-demande-email').value.trim().toLowerCase();
         const nom = document.getElementById('paypal-demande-nom').value.trim();
-        let emailAlerteOk = false;
+        let emailAlerteOk = false, activationFormulaireRequise = false;
         try {
           await envoyerAlertePaypalVendeurs('Paiement PayPal signalé — à vérifier', nom, email, paypalProduct.titre, paypalProduct.prixXof, paypalProduct.prixEur, 'Le client dit avoir payé — vérification PayPal requise');
           emailAlerteOk = true;
-        } catch (emailErr) { console.warn('Alerte e-mail FormSubmit:', emailErr); }
+        } catch (emailErr) { activationFormulaireRequise = !!emailErr.formActivationRequired; console.warn('Alerte e-mail FormSubmit:', emailErr); }
         localStorage.setItem('gg_paypal_signale_' + paypalProduct.slug + '_' + email, '1');
         document.getElementById('paypal-demande-statut').textContent = emailAlerteOk
           ? 'Signalement enregistré et e-mail envoyé au vendeur. Il doit vérifier PayPal avant d’envoyer le code.'
-          : 'Signalement enregistré dans le site. L’e-mail n’a pas été confirmé ; utilise WhatsApp pour le prévenir.';
+          : (activationFormulaireRequise
+              ? 'Signalement enregistré. Le vendeur doit activer une fois les alertes e-mail ; préviens-le sur WhatsApp en attendant si besoin.'
+              : 'Signalement enregistré dans le site. L’e-mail n’a pas été confirmé ; utilise WhatsApp pour le prévenir.');
         this.style.display = 'none';
       } catch (err) {
         console.error('Signalement PayPal non enregistré:', err);
