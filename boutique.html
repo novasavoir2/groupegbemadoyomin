@@ -1724,15 +1724,16 @@ if ('serviceWorker' in navigator) {
     <button type="button" id="paypal-demande-close" aria-label="Fermer" style="position:absolute;right:12px;top:8px;color:#fff;font-size:1.5rem;">×</button>
     <h2 style="color:#d4af5a;margin:0 30px 10px 0;">Paiement PayPal</h2>
     <p id="paypal-demande-produit" style="margin-bottom:12px;"></p>
-    <div id="paypal-demande-info" style="padding:12px;background:#19160f;border:1px solid rgba(184,146,46,.3);border-radius:4px;font-size:.86rem;margin-bottom:14px;">La demande sera enregistrée. L’accès au PDF sera fourni après vérification manuelle du paiement reçu.</div>
+    <div id="paypal-demande-info" style="padding:12px;background:#19160f;border:1px solid rgba(184,146,46,.3);border-radius:4px;font-size:.86rem;margin-bottom:14px;">La demande sera enregistrée et transmise par e-mail ; envoie aussi le message WhatsApp prérempli au vendeur. Après vérification du paiement, le vendeur t’enverra un code. Dans Ma Bibliothèque, première connexion : adresse e-mail d’achat + code comme mot de passe.</div>
     <label for="paypal-demande-nom" style="display:block;margin:10px 0 4px;">Nom (facultatif)</label><input id="paypal-demande-nom" type="text" maxlength="100" autocomplete="name" style="width:100%;padding:10px;background:#080808;color:#fff;border:1px solid #444;border-radius:4px;">
     <label for="paypal-demande-email" style="display:block;margin:10px 0 4px;">Adresse e-mail pour recevoir le code *</label><input id="paypal-demande-email" type="email" required maxlength="180" autocomplete="email" style="width:100%;padding:10px;background:#080808;color:#fff;border:1px solid #444;border-radius:4px;">
+    <label for="paypal-demande-telephone" style="display:block;margin:10px 0 4px;">WhatsApp avec indicatif pays *</label><input id="paypal-demande-telephone" type="tel" required maxlength="20" autocomplete="tel" inputmode="tel" placeholder="Ex. +229 01 67 66 87 99" style="width:100%;padding:10px;background:#080808;color:#fff;border:1px solid #444;border-radius:4px;"><small style="display:block;color:#aaa;margin-top:4px;">Saisis le code pays. Après l’enregistrement, appuie sur WhatsApp puis sur « Envoyer » dans WhatsApp.</small>
     <button type="button" id="paypal-demande-creer" style="width:100%;margin-top:14px;padding:11px;background:linear-gradient(135deg,#d4af5a,#8a6a1f);color:#111;font-weight:700;border-radius:4px;">Enregistrer ma demande</button>
     <a id="paypal-demande-payer" href="#" target="_blank" rel="noopener" style="display:none;text-align:center;margin-top:10px;padding:11px;background:#0070ba;color:white;font-weight:700;border-radius:4px;">Ouvrir PayPal pour payer</a>
     <button type="button" id="paypal-demande-signaler" style="display:none;width:100%;margin-top:10px;padding:11px;background:#252525;color:#f0ebe0;border:1px solid #777;border-radius:4px;">J’ai déjà envoyé le paiement</button>
-    <a id="paypal-demande-whatsapp" href="#" target="_blank" rel="noopener" style="display:none;text-align:center;margin-top:10px;padding:10px;color:#9be7a6;border:1px solid #38794a;border-radius:4px;">Contacter aussi le vendeur sur WhatsApp</a>
+    <a id="paypal-demande-whatsapp" href="#" target="_blank" rel="noopener" style="display:none;text-align:center;margin-top:10px;padding:10px;color:#9be7a6;border:1px solid #38794a;border-radius:4px;">Envoyer aussi la demande au vendeur sur WhatsApp</a>
     <p id="paypal-demande-statut" role="status" aria-live="polite" style="margin-top:10px;font-size:.82rem;color:#d4af5a;"></p>
-    <p style="font-size:.72rem;color:#aaa;margin-top:12px;">Le formulaire envoie une alerte e-mail au vendeur sans quitter le site. Au premier envoi, le vendeur doit confirmer FormSubmit depuis sa boîte e-mail. Le signalement ne confirme pas le paiement : le vendeur vérifiera PayPal avant de générer le code.</p>
+    <p style="font-size:.72rem;color:#aaa;margin-top:12px;">La demande est enregistrée sur le site et transmise par e-mail. Le bouton WhatsApp ouvre un message prérempli : il faut appuyer sur « Envoyer » dans WhatsApp. Le signalement ne confirme pas le paiement : le vendeur vérifiera PayPal avant de générer le code.</p>
   </div>
 </div>
 <div id="auth-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 2000; align-items: center; justify-content: center;">
@@ -1788,7 +1789,7 @@ document.addEventListener('DOMContentLoaded', function() {
         catch (error) { termine = true; nettoyer(); reject(new Error('Impossible de transmettre le formulaire à FormSubmit : ' + (error.message || error))); }
       }), error => { iframe.remove(); throw error; });
     }
-    async function envoyerAlertePaypalVendeurs(sujet, nom, email, titre, montantXof, montantEur, statut) {
+    async function envoyerAlertePaypalVendeurs(sujet, nom, email, titre, montantXof, montantEur, statut, whatsapp) {
       const fields = {
         _subject: sujet,
         _cc: EMAIL_CONTACT,
@@ -1796,6 +1797,7 @@ document.addEventListener('DOMContentLoaded', function() {
         email: email || '',
         nom_client: nom || 'Non renseigné',
         email_client: email || 'Non renseigné',
+        whatsapp_client: whatsapp || 'Non renseigné',
         produit: titre || 'Produit numérique',
         montant: Number(montantXof || 0).toLocaleString('fr-FR') + ' FCFA / ' + Number(montantEur || 0) + ' EUR',
         statut: statut || 'demande créée',
@@ -1804,13 +1806,15 @@ document.addEventListener('DOMContentLoaded', function() {
       };
       return envoyerFormSubmitSansQuitter(EMAIL_VENDEUR, fields);
     }
-    function preparerWhatsAppDemande() {
+    function preparerWhatsAppDemande(paiementSignale) {
       const lien = document.getElementById('paypal-demande-whatsapp');
       const numero = String((window.CONFIG && window.CONFIG.whatsappAdmin) || '22967668799').replace(/\D/g, '');
       if (!lien || !paypalProduct || !numero) return;
       const nom = document.getElementById('paypal-demande-nom').value.trim();
       const email = document.getElementById('paypal-demande-email').value.trim();
-      const message = 'Bonjour, je vous contacte au sujet de mon paiement PayPal. Produit : ' + paypalProduct.titre + ' (' + paypalProduct.prixXof.toLocaleString('fr-FR') + ' FCFA / ' + paypalProduct.prixEur + ' EUR). Nom : ' + (nom || 'non renseigné') + '. E-mail de la demande : ' + email + '. Merci de vérifier la réception.';
+      const telephone = document.getElementById('paypal-demande-telephone').value.trim();
+      const etatPaiement = paiementSignale ? 'J’ai déjà envoyé le paiement par PayPal et je vous demande de vérifier sa réception.' : 'J’ai enregistré ma demande et je vais payer par PayPal.';
+      const message = 'Bonjour, concernant « ' + paypalProduct.titre + ' » (' + paypalProduct.prixXof.toLocaleString('fr-FR') + ' FCFA / ' + paypalProduct.prixEur + ' EUR). ' + etatPaiement + ' Nom : ' + (nom || 'non renseigné') + '. E-mail : ' + email + '. Mon WhatsApp : ' + telephone + '. Merci de vérifier le paiement avant de m’envoyer le code.';
       lien.href = 'https://wa.me/' + numero + '?text=' + encodeURIComponent(message);
       lien.style.display = 'block';
     }
@@ -1826,7 +1830,8 @@ document.addEventListener('DOMContentLoaded', function() {
       const emailField = document.getElementById('paypal-demande-email');
       emailField.value = (auth.currentUser && auth.currentUser.email) || localStorage.getItem('gg_paypal_email_' + paypalProduct.slug) || '';
       document.getElementById('paypal-demande-nom').value = localStorage.getItem('gg_paypal_nom_' + paypalProduct.slug) || '';
-      document.getElementById('paypal-demande-info').textContent = 'Indique l’adresse e-mail où recevoir ton code. La demande est enregistrée et une alerte est envoyée aux vendeurs sans quitter le site.';
+      document.getElementById('paypal-demande-telephone').value = localStorage.getItem('gg_paypal_whatsapp_' + paypalProduct.slug) || '';
+      document.getElementById('paypal-demande-info').textContent = 'Indique ton adresse e-mail et ton WhatsApp avec indicatif. La demande sera enregistrée et transmise par e-mail ; envoie aussi le message WhatsApp prérempli. Après vérification du paiement, ton code servira de mot de passe lors de la première connexion à Ma Bibliothèque.';
       document.getElementById('paypal-demande-statut').textContent = '';
       document.getElementById('paypal-demande-payer').style.display = 'none';
       document.getElementById('paypal-demande-signaler').style.display = 'none';
@@ -1839,9 +1844,10 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('paypal-demande-payer').href = 'https://www.paypal.me/RAGBEHOUNTONDJI/' + paypalProduct.prixEur + 'EUR';
         document.getElementById('paypal-demande-payer').style.display = 'block';
         document.getElementById('paypal-demande-signaler').style.display = 'block';
-        preparerWhatsAppDemande();
+        const paiementDejaSignale = !!localStorage.getItem('gg_paypal_signale_' + paypalProduct.slug + '_' + emailField.value.trim().toLowerCase());
+        preparerWhatsAppDemande(paiementDejaSignale);
         document.getElementById('paypal-demande-creer').style.display = 'none';
-        if (localStorage.getItem('gg_paypal_signale_' + paypalProduct.slug + '_' + emailField.value.trim().toLowerCase())) {
+        if (paiementDejaSignale) {
           document.getElementById('paypal-demande-signaler').style.display = 'none';
           document.getElementById('paypal-demande-statut').textContent = 'Ton signalement a déjà été envoyé. Le vendeur doit vérifier le paiement.';
         }
@@ -1854,45 +1860,64 @@ document.addEventListener('DOMContentLoaded', function() {
       const emailInput = document.getElementById('paypal-demande-email');
       const email = emailInput.value.trim().toLowerCase();
       if (!email || !emailInput.checkValidity()) { emailInput.reportValidity(); return; }
+      const whatsappInput = document.getElementById('paypal-demande-telephone');
+      const whatsapp = whatsappInput.value.trim();
+      const whatsappDigits = whatsapp.replace(/\D/g, '');
+      if (!whatsapp || whatsappDigits.length < 8 || whatsappDigits.length > 15) {
+        whatsappInput.setCustomValidity('Saisis un numéro WhatsApp valide avec son indicatif pays, par exemple +229 01 67 66 87 99.');
+        whatsappInput.reportValidity(); whatsappInput.addEventListener('input', () => whatsappInput.setCustomValidity(''), { once: true }); return;
+      }
+      whatsappInput.setCustomValidity('');
       localStorage.setItem('gg_paypal_email_' + paypalProduct.slug, email);
       localStorage.setItem('gg_paypal_nom_' + paypalProduct.slug, nom);
+      localStorage.setItem('gg_paypal_whatsapp_' + paypalProduct.slug, whatsapp);
       const savedId = localStorage.getItem('gg_paypal_demande_' + paypalProduct.slug + '_' + email);
       if (savedId) {
         paypalRequestRef = db.collection('demandes_paypal').doc(savedId);
         document.getElementById('paypal-demande-payer').href = 'https://www.paypal.me/RAGBEHOUNTONDJI/' + paypalProduct.prixEur + 'EUR';
         document.getElementById('paypal-demande-payer').style.display = 'block';
         document.getElementById('paypal-demande-signaler').style.display = 'block';
-        preparerWhatsAppDemande();
-        document.getElementById('paypal-demande-statut').textContent = 'Demande déjà enregistrée. Tu peux continuer le paiement ou le signaler.';
+        const paiementDejaSignale = !!localStorage.getItem('gg_paypal_signale_' + paypalProduct.slug + '_' + email);
+        preparerWhatsAppDemande(paiementDejaSignale);
+        const statutExistant = document.getElementById('paypal-demande-statut');
+        statutExistant.textContent = paiementDejaSignale
+          ? 'Signalement déjà enregistré. Envoie aussi le message WhatsApp au vendeur pour qu’il vérifie PayPal.'
+          : 'Demande déjà enregistrée. Envoie aussi le message WhatsApp au vendeur, puis tu peux ouvrir PayPal.';
         if (localStorage.getItem('gg_paypal_signale_' + paypalProduct.slug + '_' + email)) {
           document.getElementById('paypal-demande-signaler').style.display = 'none';
-          document.getElementById('paypal-demande-statut').textContent = 'Ton signalement a déjà été envoyé. Le vendeur doit vérifier le paiement.';
         }
+        envoyerAlertePaypalVendeurs(
+          paiementDejaSignale ? 'Paiement PayPal signalé — à vérifier' : 'Nouvelle demande PayPal — ' + paypalProduct.titre,
+          nom, email, paypalProduct.titre, paypalProduct.prixXof, paypalProduct.prixEur,
+          paiementDejaSignale ? 'Le client dit avoir payé — vérification PayPal requise' : 'Le client a relancé sa demande; paiement non confirmé', whatsapp
+        ).then(() => {
+          if (statutExistant.textContent.startsWith('Demande déjà enregistrée.') || statutExistant.textContent.startsWith('Signalement déjà enregistré.'))
+            statutExistant.textContent = 'Formulaire e-mail transmis. Envoie aussi le message WhatsApp au vendeur ; vérifie le paiement dans PayPal.';
+        }).catch(error => {
+          console.warn('Nouvel essai FormSubmit :', error);
+          if (statutExistant.textContent.startsWith('Demande déjà enregistrée.') || statutExistant.textContent.startsWith('Signalement déjà enregistré.'))
+            statutExistant.textContent = 'Demande toujours enregistrée. E-mail non confirmé : envoie le message WhatsApp au vendeur.';
+        });
         this.style.display = 'none'; return;
       }
       const btn = this; btn.disabled = true; btn.textContent = 'Enregistrement…';
       try {
         paypalRequestRef = await db.collection('demandes_paypal').add({
-          nom, email, slugLivre: paypalProduct.slug, titre: paypalProduct.titre,
+          nom, email, whatsapp, slugLivre: paypalProduct.slug, titre: paypalProduct.titre,
           montantXof: paypalProduct.prixXof, montantEur: paypalProduct.prixEur,
           statut: 'demande_creee', dateCreation: firebase.firestore.FieldValue.serverTimestamp()
         });
         localStorage.setItem('gg_paypal_demande_' + paypalProduct.slug + '_' + email, paypalRequestRef.id);
-        let emailAlerteOk = false, activationFormulaireRequise = false;
-        try {
-          await envoyerAlertePaypalVendeurs('Nouvelle demande PayPal — ' + paypalProduct.titre, nom, email, paypalProduct.titre, paypalProduct.prixXof, paypalProduct.prixEur, 'Le client a lancé une demande; paiement non confirmé');
-          emailAlerteOk = true;
-        } catch (emailErr) { activationFormulaireRequise = !!emailErr.formActivationRequired; console.warn('Alerte e-mail FormSubmit:', emailErr); }
         document.getElementById('paypal-demande-payer').href = 'https://www.paypal.me/RAGBEHOUNTONDJI/' + paypalProduct.prixEur + 'EUR';
         document.getElementById('paypal-demande-payer').style.display = 'block';
         document.getElementById('paypal-demande-signaler').style.display = 'block';
         preparerWhatsAppDemande();
-        document.getElementById('paypal-demande-statut').textContent = emailAlerteOk
-          ? 'Demande enregistrée et formulaire transmis au service e-mail. Le vendeur doit vérifier sa boîte ; tu peux ouvrir PayPal.'
-          : (activationFormulaireRequise
-              ? 'Demande enregistrée. Le vendeur doit activer une fois les alertes e-mail ; utilise WhatsApp en attendant si nécessaire.'
-              : 'Demande enregistrée dans le site. L’alerte e-mail n’a pas été confirmée ; utilise WhatsApp si nécessaire, puis ouvre PayPal.');
+        const statutDemande = document.getElementById('paypal-demande-statut');
+        statutDemande.textContent = 'Demande enregistrée. Envoie aussi le message WhatsApp au vendeur, puis ouvre PayPal. La transmission e-mail se fait en arrière-plan ; vérifie la boîte du vendeur si besoin.';
         btn.style.display = 'none';
+        envoyerAlertePaypalVendeurs('Nouvelle demande PayPal — ' + paypalProduct.titre, nom, email, paypalProduct.titre, paypalProduct.prixXof, paypalProduct.prixEur, 'Le client a lancé une demande; paiement non confirmé', whatsapp)
+          .then(() => { if (statutDemande.textContent.startsWith('Demande enregistrée.')) statutDemande.textContent = 'Demande enregistrée et formulaire transmis. Envoie aussi le message WhatsApp au vendeur, puis ouvre PayPal.'; })
+          .catch(error => { console.warn('Alerte e-mail FormSubmit:', error); if (statutDemande.textContent.startsWith('Demande enregistrée.')) statutDemande.textContent = 'Demande enregistrée. L’e-mail n’est pas confirmé : envoie le message WhatsApp au vendeur, puis ouvre PayPal.'; });
       } catch (err) {
         console.error('Demande PayPal non enregistrée:', err);
         document.getElementById('paypal-demande-statut').textContent = 'Impossible d’enregistrer la demande. Réessaie ou contacte le vendeur.';
@@ -1905,18 +1930,15 @@ document.addEventListener('DOMContentLoaded', function() {
         await paypalRequestRef.update({ statut: 'paiement_signale', dateSignalement: firebase.firestore.FieldValue.serverTimestamp() });
         const email = document.getElementById('paypal-demande-email').value.trim().toLowerCase();
         const nom = document.getElementById('paypal-demande-nom').value.trim();
-        let emailAlerteOk = false, activationFormulaireRequise = false;
-        try {
-          await envoyerAlertePaypalVendeurs('Paiement PayPal signalé — à vérifier', nom, email, paypalProduct.titre, paypalProduct.prixXof, paypalProduct.prixEur, 'Le client dit avoir payé — vérification PayPal requise');
-          emailAlerteOk = true;
-        } catch (emailErr) { activationFormulaireRequise = !!emailErr.formActivationRequired; console.warn('Alerte e-mail FormSubmit:', emailErr); }
+        const whatsapp = document.getElementById('paypal-demande-telephone').value.trim();
         localStorage.setItem('gg_paypal_signale_' + paypalProduct.slug + '_' + email, '1');
-        document.getElementById('paypal-demande-statut').textContent = emailAlerteOk
-          ? 'Signalement enregistré et formulaire transmis au service e-mail. Le vendeur doit vérifier PayPal avant d’envoyer le code.'
-          : (activationFormulaireRequise
-              ? 'Signalement enregistré. Le vendeur doit activer une fois les alertes e-mail ; préviens-le sur WhatsApp en attendant si besoin.'
-              : 'Signalement enregistré dans le site. L’e-mail n’a pas été confirmé ; utilise WhatsApp pour le prévenir.');
+        preparerWhatsAppDemande(true);
+        const statutSignalement = document.getElementById('paypal-demande-statut');
+        statutSignalement.textContent = 'Signalement enregistré. Envoie aussi le message WhatsApp au vendeur pour qu’il vérifie PayPal.';
         this.style.display = 'none';
+        envoyerAlertePaypalVendeurs('Paiement PayPal signalé — à vérifier', nom, email, paypalProduct.titre, paypalProduct.prixXof, paypalProduct.prixEur, 'Le client dit avoir payé — vérification PayPal requise', whatsapp)
+          .then(() => { if (statutSignalement.textContent.startsWith('Signalement enregistré.')) statutSignalement.textContent = 'Signalement enregistré et formulaire e-mail transmis. Envoie aussi WhatsApp ; le vendeur doit vérifier PayPal.'; })
+          .catch(error => { console.warn('Alerte e-mail FormSubmit:', error); if (statutSignalement.textContent.startsWith('Signalement enregistré.')) statutSignalement.textContent = 'Signalement enregistré. E-mail non confirmé : envoie aussi WhatsApp pour prévenir le vendeur.'; });
       } catch (err) {
         console.error('Signalement PayPal non enregistré:', err);
         document.getElementById('paypal-demande-statut').textContent = 'Le signalement n’a pas pu être enregistré. Réessaie ou contacte le vendeur.';
