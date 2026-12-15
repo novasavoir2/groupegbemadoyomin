@@ -2274,20 +2274,21 @@ function afficherEtatActionPaypal(message, erreur) {
   element.style.color = erreur ? '#ff8888' : 'var(--or-clair)';
 }
 async function envoyerEmailFormSubmitPaypal({ sujet, emailClient, message, copies }) {
-  const fields = new URLSearchParams();
-  fields.set('_subject', sujet);
-  fields.set('_cc', [EMAIL_COPIE_PAYPAL, ...(copies || [])].filter(Boolean).join(','));
-  fields.set('_replyto', emailClient || '');
-  fields.set('email', emailClient || '');
-  fields.set('message', message);
-  fields.set('_url', window.location.href);
+  const fields = {
+    _subject: sujet,
+    _cc: [EMAIL_COPIE_PAYPAL, ...(copies || [])].filter(Boolean).join(','),
+    _replyto: emailClient || '',
+    email: emailClient || '',
+    message,
+    _url: window.location.href
+  };
   // FormSubmit's documented endpoint uses the e-mail address literally in the path.
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 20000);
   let response, raw;
   try {
     response = await fetch('https://formsubmit.co/ajax/' + EMAIL_VENDEUR_PAYPAL, {
-      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: fields.toString(), signal: controller.signal
+      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(fields), signal: controller.signal
     });
     raw = await response.text();
   } catch (error) {
