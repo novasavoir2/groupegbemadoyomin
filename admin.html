@@ -2282,12 +2282,26 @@ async function envoyerEmailFormSubmitPaypal({ sujet, emailClient, message, copie
   fields.set('message', message);
   fields.set('_url', window.location.href);
   // FormSubmit's documented endpoint uses the e-mail address literally in the path.
-  const response = await fetch('https://formsubmit.co/ajax/' + EMAIL_VENDEUR_PAYPAL, {
-    method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: fields.toString()
-  });
-  const raw = await response.text();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20000);
+  let response, raw;
+  try {
+    response = await fetch('https://formsubmit.co/ajax/' + EMAIL_VENDEUR_PAYPAL, {
+      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: fields.toString(), signal: controller.signal
+    });
+    raw = await response.text();
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('FormSubmit ne répond pas après 20 secondes. Le code reste dans l’admin ; vérifie l’activation du formulaire et réessaie.');
+    throw new Error('Connexion à FormSubmit impossible : ' + (error.message || 'vérifie la connexion Internet.'));
+  } finally { clearTimeout(timeoutId); }
   let result = {};
   try { result = JSON.parse(raw); } catch (_) {}
+  const responseMessage = String(result.message || raw || '');
+  if (/needs?\s+activation|activate\s+form|activation\s+link/i.test(responseMessage)) {
+    const activationError = new Error('FormSubmit attend son activation. Ouvre le message reçu par groupe.gbemadoyomin@gmail.com et clique une fois sur « Activate Form », puis réessaie.');
+    activationError.formActivationRequired = true;
+    throw activationError;
+  }
   if (!response.ok || !(result.success === true || result.success === 'true')) throw new Error(result.message || raw.slice(0, 240) || 'FormSubmit HTTP ' + response.status);
   return result;
 }
@@ -2454,6 +2468,8 @@ async function envoyerCodePaypalAuClient(requestId, demandeConnue, codeConnu) {
 
 document.getElementById('demandesPaypalList').addEventListener('click', async e => {
   const complete = e.target.closest('[data-paypal-complete]'), sendCode = e.target.closest('[data-paypal-send-code]'), prepare = e.target.closest('[data-paypal-prepare]'), sent = e.target.closest('[data-paypal-sent]');
+  const actionButton = complete || sendCode;
+  const originalButtonText = actionButton ? actionButton.textContent : '';
   try {
     if (complete) {
       if (!confirm('As-tu vérifié dans PayPal que le montant exact a bien été reçu ? Cette action va créer le code et l’envoyer au client par e-mail.')) return;
@@ -2488,6 +2504,11 @@ document.getElementById('demandesPaypalList').addEventListener('click', async e 
     const titre = err.codeAlreadyCreated ? 'Code créé, e-mail non envoyé' : 'Action impossible';
     afficherEtatActionPaypal((err.codeAlreadyCreated ? 'Le code est conservé dans la liste. ' : '') + message, true);
     toast('error', titre, message);
+  } finally {
+    if (actionButton && actionButton.isConnected) {
+      actionButton.disabled = false;
+      actionButton.textContent = originalButtonText;
+    }
   }
 });
 
