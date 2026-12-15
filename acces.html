@@ -533,7 +533,7 @@ p { max-width: var(--largeur-texte); }
             type="text"
             id="inputCode"
             class="acces-champ"
-            placeholder="GG-XXXX-XXXXXX"
+            placeholder="GG-LIVRE-XXXXXXXXXXXX"
             maxlength="32"
             autocomplete="off"
             autocapitalize="characters"
@@ -830,7 +830,10 @@ async function verifierCode(code) {
 
     const d = doc.data();
 
-    if (!d.actif) {
+    // Compatibilité avec les anciens codes : avant l’ajout du champ `actif`,
+    // leur état était porté par `statut`.
+    const codeActif = d.actif === true || (d.actif == null && d.statut === 'actif');
+    if (!codeActif) {
       afficherMessage('erreur', 'Code désactivé',
         'Ce code a été désactivé par l\'administrateur. Contactez-nous pour en obtenir un nouveau.');
       return;
@@ -861,6 +864,15 @@ async function verifierCode(code) {
 
     afficherMessage('succes', 'Code valide ! Redirection en cours…',
       'Accès autorisé à : ' + (d.titre || 'votre contenu') + '.');
+
+    // Les livres doivent être rattachés à un compte client avant déblocage.
+    // La bibliothèque vérifie l’e-mail du code après connexion.
+    if (d.type === 'livre' || d.slug_livre) {
+      setTimeout(function () {
+        window.location.href = 'mes-livres.html?code=' + encodeURIComponent(code);
+      }, 900);
+      return;
+    }
 
     if (d.usageUnique) {
       try {
