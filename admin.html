@@ -1183,7 +1183,7 @@ h1, h2, h3 { font-family: var(--font-titres); font-weight: 700; color: var(--bla
       <div class="card-sub">Vérifie le paiement dans PayPal avant de préparer un code. La déclaration du client n’est pas une preuve de paiement.</div>
       <button type="button" class="btn btn-outline btn-sm" id="btnPaypalNotifications" style="margin:0 0 12px;">🔔 Activer les notifications sur cet appareil</button>
       <div class="hint" style="margin-bottom:12px;">Laisse cette page ouverte dans le navigateur pour recevoir les nouvelles demandes en direct.</div>
-      <div class="alert alert-info"><span>ℹ️</span><span><strong>À savoir :</strong> vérifie d’abord le paiement dans PayPal. L’e-mail automatique dépend de FormSubmit, activé pour <strong>groupe.gbemadoyomin@gmail.com</strong> (clique sur son e-mail « Activate Form »). Après confirmation d’envoi, le client et les adresses en copie reçoivent le code. Les notifications du bouton ci-dessous concernent seulement cet appareil quand l’admin est ouvert ; elles ne remplacent pas l’e-mail.</span></div>
+      <div class="alert alert-info"><span>ℹ️</span><span><strong>À savoir :</strong> vérifie d’abord le paiement dans PayPal. L’envoi utilise le formulaire FormSubmit destiné à <strong>groupe.gbemadoyomin@gmail.com</strong>. Lors de sa première utilisation, cette boîte peut recevoir un lien « Activate Form » à confirmer. « Formulaire transmis » ne garantit pas la livraison : vérifie les boîtes du client et du vendeur. Les notifications du bouton ci-dessous concernent seulement cet appareil quand l’admin est ouvert ; elles ne remplacent pas l’e-mail.</span></div>
       <div id="paypalActionFeedback" role="status" aria-live="polite" style="min-height:20px;margin:8px 0;color:var(--or-clair);font-size:.82rem;"></div>
       <div class="items-list" id="demandesPaypalList"><div class="empty-state">Chargement…</div></div>
     </div>
@@ -2273,6 +2273,51 @@ function afficherEtatActionPaypal(message, erreur) {
   element.textContent = message || '';
   element.style.color = erreur ? '#ff8888' : 'var(--or-clair)';
 }
+function envoyerFormulaireFormSubmitSansQuitter(emailDestinataire, champs, delai = 30000) {
+  const identifiant = 'formsubmit_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+  const iframe = document.createElement('iframe');
+  iframe.name = identifiant;
+  iframe.title = 'Envoi du formulaire e-mail';
+  iframe.style.display = 'none';
+  iframe.src = 'about:blank';
+  const initialisation = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Le formulaire e-mail ne démarre pas.')), 3000);
+    iframe.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
+    document.body.appendChild(iframe);
+  });
+  return initialisation.then(() => new Promise((resolve, reject) => {
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = 'https://formsubmit.co/' + emailDestinataire;
+    form.target = identifiant;
+    form.style.display = 'none';
+    Object.entries(champs).forEach(([name, value]) => {
+      const input = document.createElement('input');
+      input.type = 'hidden'; input.name = name; input.value = String(value == null ? '' : value);
+      form.appendChild(input);
+    });
+    document.body.appendChild(form);
+    let termine = false;
+    const nettoyer = () => {
+      clearTimeout(timer);
+      iframe.removeEventListener('load', onResponse);
+      form.remove();
+      setTimeout(() => iframe.remove(), 1000);
+    };
+    const onResponse = () => {
+      if (termine) return;
+      termine = true; nettoyer(); resolve({ submitted: true });
+    };
+    iframe.addEventListener('load', onResponse, { once: true });
+    const timer = setTimeout(() => {
+      if (termine) return;
+      termine = true; nettoyer();
+      reject(new Error('FormSubmit n’a pas terminé le traitement. Le code reste dans l’admin ; vérifie la connexion et la boîte du destinataire avant de réessayer.'));
+    }, delai);
+    try { HTMLFormElement.prototype.submit.call(form); }
+    catch (error) { termine = true; nettoyer(); reject(new Error('Impossible de transmettre le formulaire à FormSubmit : ' + (error.message || error))); }
+  }), error => { iframe.remove(); throw error; });
+}
 async function envoyerEmailFormSubmitPaypal({ sujet, emailClient, message, copies }) {
   const fields = {
     _subject: sujet,
@@ -2282,29 +2327,7 @@ async function envoyerEmailFormSubmitPaypal({ sujet, emailClient, message, copie
     message,
     _url: window.location.href
   };
-  // FormSubmit's documented endpoint uses the e-mail address literally in the path.
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 20000);
-  let response, raw;
-  try {
-    response = await fetch('https://formsubmit.co/ajax/' + EMAIL_VENDEUR_PAYPAL, {
-      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(fields), signal: controller.signal
-    });
-    raw = await response.text();
-  } catch (error) {
-    if (error.name === 'AbortError') throw new Error('Aucune confirmation de FormSubmit après 20 secondes : l’e-mail n’est pas confirmé comme envoyé. Le code reste dans l’admin. Vérifie la connexion et que FormSubmit a bien été activé pour groupe.gbemadoyomin@gmail.com avant de réessayer.');
-    throw new Error('Connexion à FormSubmit impossible : ' + (error.message || 'vérifie la connexion Internet.'));
-  } finally { clearTimeout(timeoutId); }
-  let result = {};
-  try { result = JSON.parse(raw); } catch (_) {}
-  const responseMessage = String(result.message || raw || '');
-  if (/needs?\s+activation|activate\s+form|activation\s+link/i.test(responseMessage)) {
-    const activationError = new Error('FormSubmit attend son activation. Ouvre le message reçu par groupe.gbemadoyomin@gmail.com et clique une fois sur « Activate Form », puis réessaie.');
-    activationError.formActivationRequired = true;
-    throw activationError;
-  }
-  if (!response.ok || !(result.success === true || result.success === 'true')) throw new Error(result.message || raw.slice(0, 240) || 'FormSubmit HTTP ' + response.status);
-  return result;
+  return envoyerFormulaireFormSubmitSansQuitter(EMAIL_VENDEUR_PAYPAL, fields);
 }
 let demandesPaypalUnsubscribe = null;
 let demandesPaypalPremiereLecture = true;
@@ -2382,7 +2405,7 @@ function loadDemandesPaypal() {
     list.innerHTML = '';
     docs.forEach(doc => {
       const d = doc.data();
-      const labels = { demande_creee: 'Demande créée — paiement non confirmé', paiement_signale: 'Client dit avoir payé — à vérifier', paiement_verifie: 'Paiement vérifié', code_genere: 'Code généré', code_envoye: 'Code envoyé' };
+  const labels = { demande_creee: 'Demande créée — paiement non confirmé', paiement_signale: 'Client dit avoir payé — à vérifier', paiement_verifie: 'Paiement vérifié', code_genere: 'Code généré', code_envoye: 'Formulaire e-mail transmis — réception à confirmer' };
       const row = document.createElement('div'); row.className = 'item-row';
       let actions = '';
       if (!d.codeAcces) actions += '<button type="button" class="btn btn-or btn-sm" data-paypal-complete="' + escapeDemandePaypal(doc.id) + '">✅ Paiement reçu : créer le code + l’e-mail</button>';
@@ -2470,8 +2493,8 @@ async function envoyerCodePaypalAuClient(requestId, demandeConnue, codeConnu) {
     throw error;
   }
   await db.collection('demandes_paypal').doc(requestId).update({ statut: 'code_envoye', dateEnvoiCode: firebase.firestore.FieldValue.serverTimestamp() });
-  afficherEtatActionPaypal('FormSubmit a accepté la demande d’envoi. Vérifie la réception dans les boîtes du client et du vendeur, y compris les courriers indésirables.');
-  toast('success', 'Demande d’e-mail transmise', 'Le service a accepté la demande. Vérifie les boîtes de réception et les courriers indésirables.');
+  afficherEtatActionPaypal('Le formulaire a été transmis à FormSubmit. Vérifie la réception dans les boîtes du client et du vendeur, y compris les courriers indésirables.');
+  toast('success', 'Formulaire transmis', 'FormSubmit a reçu le formulaire. Vérifie les boîtes de réception et les courriers indésirables.');
 }
 
 document.getElementById('demandesPaypalList').addEventListener('click', async e => {
