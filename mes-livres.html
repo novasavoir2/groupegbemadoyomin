@@ -54,7 +54,7 @@
         <!-- 🚀 ZONE POUR ENTRER LE CODE D'ACCÈS -->
         <div class="code-box" id="zone-code" style="display:none;">
             <h3>Vous avez payé par PayPal ou Wave ?</h3>
-            <p>Entrez le code d'accès reçu par WhatsApp pour débloquer votre livre.</p>
+            <p>Connectez-vous avec l’e-mail de l’achat, puis saisissez le code reçu par e-mail ou WhatsApp.</p>
             <input type="text" id="input-code" placeholder="Ex: GG-LIVRE-XXXX">
             <button onclick="activerCode()">Débloquer</button>
             <p id="msg-code"></p>
@@ -170,22 +170,47 @@
                  zone.innerHTML += `
                     <div class="auth-box">
                         <h2 style="color: #d4af5a; margin-bottom: 20px;">Connexion</h2>
-                        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Connectez-vous pour retrouver vos livres.</p>
-                        <input type="email" id="login-email" placeholder="Votre Email">
-                        <input type="password" id="login-password" placeholder="Mot de passe">
-                        <button id="btn-login">Se connecter</button>
+                        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Connectez-vous ou créez un compte avec l’adresse e-mail utilisée lors de l’achat.</p>
+                        <input type="email" id="login-email" placeholder="Votre e-mail" autocomplete="email">
+                        <input type="password" id="login-password" placeholder="Mot de passe (6 caractères minimum)" autocomplete="current-password">
+                        <button id="btn-login" type="button">Se connecter</button>
+                        <button id="btn-creer-compte" type="button" style="margin-top:10px;background:#292316;color:#d4af5a;border:1px solid #8a6a1f;">Créer mon compte</button>
                     </div>
                 `;
                 document.getElementById('btn-login').onclick = async () => {
                     try { await auth.signInWithEmailAndPassword(document.getElementById('login-email').value, document.getElementById('login-password').value); } 
                     catch(e) { alert("Erreur : " + e.message); }
                 };
+                document.getElementById('btn-creer-compte').onclick = async () => {
+                    const email = document.getElementById('login-email').value.trim();
+                    const password = document.getElementById('login-password').value;
+                    if (!email || password.length < 6) {
+                        alert('Saisissez votre e-mail d’achat et un mot de passe d’au moins 6 caractères.');
+                        return;
+                    }
+                    try {
+                        await auth.createUserWithEmailAndPassword(email, password);
+                    } catch (e) {
+                        alert(e.code === 'auth/email-already-in-use'
+                            ? 'Ce compte existe déjà. Connectez-vous avec votre mot de passe.'
+                            : 'Création du compte impossible : ' + e.message);
+                    }
+                };
+            }
+            const codeDepuisLien = new URLSearchParams(window.location.search).get('code');
+            if (user && codeDepuisLien) {
+                const champCode = document.getElementById('input-code');
+                if (champCode) {
+                    champCode.value = codeDepuisLien.trim().toUpperCase();
+                    history.replaceState(null, '', window.location.pathname);
+                    setTimeout(() => activerCode(), 0);
+                }
             }
         });
 
         // --- 4. FONCTION POUR ACTIVER LE CODE (PAYPAL / WAVE) ---
         async function activerCode() {
-            const code = document.getElementById('input-code').value.trim();
+            const code = document.getElementById('input-code').value.trim().toUpperCase();
             const msg = document.getElementById('msg-code');
             
             if (!code) return;
@@ -202,7 +227,8 @@
                 const docRef = db.collection('acces').doc(code);
                 const docSnap = await docRef.get();
 
-                if (!docSnap.exists()) {
+                // Firebase Firestore compat SDK exposes exists as a boolean property.
+                if (!docSnap.exists) {
                     msg.style.color = "red";
                     msg.innerText = "❌ Code invalide.";
                     return;
@@ -216,6 +242,32 @@
                     return;
                 }
 
+                if (data.actif === false) {
+                    msg.style.color = "red";
+                    msg.innerText = "❌ Ce code a été désactivé par l’administrateur.";
+                    return;
+                }
+
+                const emailCode = String(data.email || '').trim().toLowerCase();
+                const emailCompte = String(auth.currentUser.email || '').trim().toLowerCase();
+                if (emailCode && emailCode !== emailCompte) {
+                    msg.style.color = "red";
+                    msg.innerText = "❌ Connectez-vous avec l’adresse e-mail utilisée lors de l’achat.";
+                    return;
+                }
+
+                if (data.dateExpiration && data.dateExpiration.toDate && data.dateExpiration.toDate().getTime() < Date.now()) {
+                    msg.style.color = "red";
+                    msg.innerText = "❌ Ce code a expiré. Contactez le vendeur.";
+                    return;
+                }
+
+                if (data.usageUnique && data.utilise) {
+                    msg.style.color = "red";
+                    msg.innerText = "❌ Ce code a déjà été utilisé.";
+                    return;
+                }
+
                 const slugLivre = data.slug_livre;
 
                 await rtdb.ref(`clients/${auth.currentUser.uid}/livres/${slugLivre}`).set({
@@ -223,7 +275,15 @@
                     date_achat: new Date().toISOString()
                 });
 
-                await docRef.update({ statut: 'utilise' });
+                // Les règles Firestore actuelles réservent la modification du
+                // document d’accès à l’admin. Le déblocage RTDB ci-dessus est
+                // la source de vérité de la bibliothèque ; cette mise à jour
+                // est donc facultative et ne doit pas annuler un achat validé.
+                try {
+                    await docRef.update({ statut: 'utilise', utilise: true, dateUtilisation: firebase.firestore.FieldValue.serverTimestamp() });
+                } catch (updateError) {
+                    console.info("Code validé; statut Firestore conservé selon les règles de sécurité.", updateError);
+                }
 
                 msg.style.color = "#4ade80";
                 msg.innerText = "✅ Code validé ! Déblocage de votre livre en cours...";
