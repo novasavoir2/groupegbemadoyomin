@@ -52,11 +52,12 @@
         <h1>📚 Ma Bibliothèque</h1>
 
         <!-- 🚀 ZONE POUR ENTRER LE CODE D'ACCÈS -->
-        <div class="code-box" id="zone-code" style="display:none;">
-            <h3>Vous avez payé par PayPal ou Wave ?</h3>
-            <p>Connectez-vous avec l’e-mail de l’achat, puis saisissez le code reçu par e-mail ou WhatsApp.</p>
-            <input type="text" id="input-code" placeholder="Ex: GG-LIVRE-XXXX">
-            <button onclick="activerCode()">Débloquer</button>
+        <div class="code-box" id="zone-code">
+            <h3>Connexion et accès avec votre code</h3>
+            <p>Utilisez l’adresse e-mail de l’achat et le code reçu. À la première utilisation, le compte est créé automatiquement : le code sert de mot de passe et débloque le livre.</p>
+            <input type="email" id="input-email-code" required placeholder="Adresse e-mail utilisée pour l’achat" autocomplete="email" style="width:100%;padding:12px;margin:8px 0;border-radius:5px;border:1px solid #444;background:#000;color:#fff;box-sizing:border-box;">
+            <input type="text" id="input-code" placeholder="Ex. GG-LIVRE-XXXXXXXXXXXX" autocomplete="one-time-code">
+            <button id="btn-code-acces" onclick="activerCode()">Se connecter et débloquer</button>
             <p id="msg-code"></p>
         </div>
 
@@ -92,6 +93,7 @@
         const db = firebase.firestore(); // Pour vérifier les codes de l'admin
         const rtdb = firebase.database(); // Pour débloquer l'accès pour le Worker
         const WORKER_URL = 'https://todaaa-pdf-worker.clavier12541.workers.dev';
+        let connexionParCodeEnCours = false;
         
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
@@ -116,13 +118,22 @@
             const zone = document.getElementById('zone-principale');
             const btnDeco = document.getElementById('btn-deconnexion');
             const zoneCode = document.getElementById('zone-code');
+            const emailCode = document.getElementById('input-email-code');
+            const codeInput = document.getElementById('input-code');
+            const paramsAcces = new URLSearchParams(window.location.search);
+            const codeLien = paramsAcces.get('code');
+            const emailLien = paramsAcces.get('email');
+            zoneCode.style.display = 'block';
+            if (emailLien) emailCode.value = emailLien.trim();
+            else if (user && !emailCode.value) emailCode.value = user.email || '';
+            if (codeLien) codeInput.value = codeLien.trim().toUpperCase();
 
             if (user) {
                 btnDeco.style.display = 'block';
-                zoneCode.style.display = 'block'; // On affiche la zone de code si connecté
+                document.getElementById('btn-code-acces').textContent = 'Débloquer mon livre';
             } else {
                 btnDeco.style.display = 'none';
-                zoneCode.style.display = 'none'; // On cache la zone de code si pas connecté
+                document.getElementById('btn-code-acces').textContent = 'Se connecter et débloquer';
             }
 
             zone.innerHTML = '<p style="text-align:center;">Chargement de vos livres...</p>';
@@ -165,48 +176,103 @@
                 zone.innerHTML = html;
             }
 
-            // Si pas connecté, on ajoute le formulaire de connexion en dessous
+            // Connexion classique conservée pour les comptes créés avant le parcours par code.
             if (!user) {
                  zone.innerHTML += `
-                    <div class="auth-box">
-                        <h2 style="color: #d4af5a; margin-bottom: 20px;">Connexion</h2>
-                        <p style="color: #ccc; font-size: 0.9rem; margin-bottom: 20px;">Connectez-vous ou créez un compte avec l’adresse e-mail utilisée lors de l’achat.</p>
+                    <details class="auth-box">
+                        <summary style="color:#d4af5a;cursor:pointer;font-weight:bold;">J’ai déjà un compte avec un ancien mot de passe</summary>
+                        <p style="color: #ccc; font-size: 0.9rem; margin: 14px 0 20px;">Pour les comptes existants, utilise l’adresse e-mail et le mot de passe déjà créés. Une fois connecté, saisis le code reçu dans le champ ci-dessus.</p>
                         <input type="email" id="login-email" placeholder="Votre e-mail" autocomplete="email">
-                        <input type="password" id="login-password" placeholder="Mot de passe (6 caractères minimum)" autocomplete="current-password">
-                        <button id="btn-login" type="button">Se connecter</button>
-                        <button id="btn-creer-compte" type="button" style="margin-top:10px;background:#292316;color:#d4af5a;border:1px solid #8a6a1f;">Créer mon compte</button>
-                    </div>
+                        <input type="password" id="login-password" placeholder="Ancien mot de passe" autocomplete="current-password">
+                        <button id="btn-login" type="button">Se connecter à mon ancien compte</button>
+                        <button id="btn-reset-password" type="button" style="background:#292316;color:#d4af5a;border:1px solid #8a6a1f;">Mot de passe oublié ?</button>
+                    </details>
                 `;
                 document.getElementById('btn-login').onclick = async () => {
-                    try { await auth.signInWithEmailAndPassword(document.getElementById('login-email').value, document.getElementById('login-password').value); } 
-                    catch(e) { alert("Erreur : " + e.message); }
+                    try { await auth.signInWithEmailAndPassword(document.getElementById('login-email').value.trim(), document.getElementById('login-password').value); }
+                    catch(e) { const msg = document.getElementById('msg-code'); msg.style.color = 'red'; msg.innerText = 'Connexion classique impossible : vérifie l’e-mail et le mot de passe.'; }
                 };
-                document.getElementById('btn-creer-compte').onclick = async () => {
+                document.getElementById('btn-reset-password').onclick = async () => {
                     const email = document.getElementById('login-email').value.trim();
-                    const password = document.getElementById('login-password').value;
-                    if (!email || password.length < 6) {
-                        alert('Saisissez votre e-mail d’achat et un mot de passe d’au moins 6 caractères.');
-                        return;
-                    }
+                    const msg = document.getElementById('msg-code');
+                    if (!email) { msg.style.color = 'red'; msg.innerText = 'Saisis ton adresse e-mail dans le formulaire ci-dessus.'; return; }
                     try {
-                        await auth.createUserWithEmailAndPassword(email, password);
-                    } catch (e) {
-                        alert(e.code === 'auth/email-already-in-use'
-                            ? 'Ce compte existe déjà. Connectez-vous avec votre mot de passe.'
-                            : 'Création du compte impossible : ' + e.message);
+                        await auth.sendPasswordResetEmail(email);
+                        msg.style.color = '#4ade80'; msg.innerText = 'E-mail de réinitialisation demandé. Vérifie aussi les courriers indésirables.';
+                    } catch (error) {
+                        msg.style.color = 'red'; msg.innerText = 'Réinitialisation impossible : vérifie l’adresse e-mail et réessaie.';
                     }
                 };
             }
-            const codeDepuisLien = new URLSearchParams(window.location.search).get('code');
-            if (user && codeDepuisLien) {
-                const champCode = document.getElementById('input-code');
-                if (champCode) {
-                    champCode.value = codeDepuisLien.trim().toUpperCase();
-                    history.replaceState(null, '', window.location.pathname);
-                    setTimeout(() => activerCode(), 0);
-                }
+            if (user && codeLien && !connexionParCodeEnCours) {
+                history.replaceState(null, '', window.location.pathname);
+                setTimeout(() => activerCode(), 0);
             }
         });
+
+        // Première connexion : le code d'accès, vérifié dans Firestore et lié à l'e-mail,
+        // sert aussi de mot de passe Firebase. Le compte est créé sans formulaire distinct.
+        async function connexionAvecCode() {
+            const email = document.getElementById('input-email-code').value.trim().toLowerCase();
+            const code = document.getElementById('input-code').value.trim().toUpperCase();
+            const message = document.getElementById('msg-code');
+            const bouton = document.getElementById('btn-code-acces');
+            if (!email) { message.style.color = 'red'; message.innerText = 'Saisis l’adresse e-mail utilisée lors de l’achat.'; return; }
+            if (!document.getElementById('input-email-code').checkValidity()) { document.getElementById('input-email-code').reportValidity(); return; }
+            if (!code) { message.style.color = 'red'; message.innerText = 'Saisis le code reçu par e-mail ou WhatsApp.'; return; }
+            bouton.disabled = true;
+            bouton.textContent = 'Vérification du code…';
+            message.style.color = 'orange';
+            message.innerText = 'Vérification du code et connexion…';
+            connexionParCodeEnCours = true;
+            try {
+                const codeSnap = await db.collection('acces').doc(code).get();
+                if (!codeSnap.exists) throw new Error('Code invalide. Vérifie les caractères saisis.');
+                const data = codeSnap.data() || {};
+                const codeDejaActive = data.statut === 'utilise' || data.utilise === true;
+                if ((data.statut !== 'actif' && !codeDejaActive) || data.actif === false) throw new Error('Ce code est désactivé ou expiré. Contacte le vendeur.');
+                const emailCode = String(data.email || '').trim().toLowerCase();
+                if (emailCode && emailCode !== email) throw new Error('Utilise l’adresse e-mail indiquée dans le message qui contient ce code.');
+                if (data.dateExpiration && data.dateExpiration.toDate && data.dateExpiration.toDate().getTime() < Date.now()) throw new Error('Ce code a expiré. Contacte le vendeur.');
+
+                let connexionReussie = false;
+                try {
+                    await auth.signInWithEmailAndPassword(email, code);
+                    connexionReussie = true;
+                } catch (loginError) {
+                    const identifiantsInvalides = ['auth/invalid-login-credentials', 'auth/invalid-credential', 'auth/user-not-found', 'auth/wrong-password'].includes(loginError.code);
+                    if (!identifiantsInvalides) throw loginError;
+                    if (codeDejaActive && data.usageUnique) throw new Error('Ce code a déjà servi à créer un compte. Utilise le mot de passe du compte existant ou contacte le vendeur.');
+                    try {
+                        await auth.createUserWithEmailAndPassword(email, code);
+                        connexionReussie = true;
+                    } catch (creationError) {
+                        if (creationError.code === 'auth/email-already-in-use') {
+                            throw new Error('Un ancien compte existe déjà pour cette adresse. Ouvre « J’ai déjà un compte avec un ancien mot de passe », connecte-toi, puis saisis le code ci-dessus.');
+                        }
+                        throw creationError;
+                    }
+                }
+
+                const params = new URLSearchParams(window.location.search);
+                if (params.has('code')) history.replaceState(null, '', window.location.pathname);
+                message.style.color = '#4ade80';
+                if (codeDejaActive) {
+                    message.innerText = 'Connexion réussie. Votre livre est déjà associé à ce compte.';
+                } else if (connexionReussie) {
+                    message.innerText = 'Connexion réussie. Déblocage du livre…';
+                    await activerCode();
+                }
+            } catch (error) {
+                console.error('Connexion par code :', error);
+                message.style.color = 'red';
+                message.innerText = error.message || 'Connexion impossible. Vérifie ton code et ton adresse e-mail.';
+            } finally {
+                connexionParCodeEnCours = false;
+                bouton.disabled = false;
+                bouton.textContent = auth.currentUser ? 'Débloquer mon livre' : 'Se connecter et débloquer';
+            }
+        }
 
         // --- 4. FONCTION POUR ACTIVER LE CODE (PAYPAL / WAVE) ---
         async function activerCode() {
@@ -215,9 +281,7 @@
             
             if (!code) return;
             if (!auth.currentUser) {
-                msg.style.color = "red";
-                msg.innerText = "❌ Veuillez vous connecter d'abord avec votre email.";
-                return;
+                return connexionAvecCode();
             }
 
             msg.style.color = "orange";
@@ -275,6 +339,16 @@
                     date_achat: new Date().toISOString()
                 });
 
+                // Le code utilisé pour débloquer devient aussi le mot de passe Firebase
+                // pour la prochaine connexion, sans modifier la session d'un autre compte.
+                let motDePasseCodeApplique = true;
+                try {
+                    await auth.currentUser.updatePassword(code);
+                } catch (passwordError) {
+                    motDePasseCodeApplique = false;
+                    console.info('Livre débloqué; Firebase n’a pas autorisé le changement de mot de passe dans cette session.', passwordError);
+                }
+
                 // Les règles Firestore actuelles réservent la modification du
                 // document d’accès à l’admin. Le déblocage RTDB ci-dessus est
                 // la source de vérité de la bibliothèque ; cette mise à jour
@@ -286,7 +360,9 @@
                 }
 
                 msg.style.color = "#4ade80";
-                msg.innerText = "✅ Code validé ! Déblocage de votre livre en cours...";
+                msg.innerText = motDePasseCodeApplique
+                    ? "✅ Livre débloqué ! Votre code est aussi votre mot de passe pour la prochaine connexion."
+                    : "✅ Livre débloqué ! Le mot de passe n’a pas pu être actualisé dans cette session ; gardez votre mot de passe actuel pour vous reconnecter.";
                 
                 setTimeout(() => window.location.reload(), 1500);
 
