@@ -1260,7 +1260,7 @@ h1, h2, h3 { font-family: var(--font-titres); font-weight: 700; color: var(--bla
           <div class="form-group">
             <label>Code personnalisé</label>
             <input type="text" id="accCodeManuel" placeholder="Laisser vide = auto">
-            <div class="hint">Format conseillé : GG-XXX-XXXX</div>
+            <div class="hint">Les nouveaux codes générés utilisent 12 caractères aléatoires après le préfixe.</div>
           </div>
         </div>
 
@@ -2060,8 +2060,10 @@ function genererCode(type) {
   const prefixes = { live: 'LIVE', livre: 'LIVRE', video: 'VIDEO', produit: 'PROD' };
   const prefix = prefixes[type] || 'ACC';
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let random = '';
-  for (let i = 0; i < 6; i++) random += chars.charAt(Math.floor(Math.random() * chars.length));
+  if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') throw new Error('Ce navigateur ne permet pas de générer un code sécurisé. Ouvre l’administration sur le site HTTPS dans un navigateur récent.');
+  const bytes = new Uint8Array(12);
+  window.crypto.getRandomValues(bytes);
+  const random = Array.from(bytes, value => chars[value % chars.length]).join('');
   return 'GG-' + prefix + '-' + random;
 }
 
@@ -2411,14 +2413,21 @@ function loadDemandesPaypal() {
       if (!d.codeAcces) actions += '<button type="button" class="btn btn-or btn-sm" data-paypal-complete="' + escapeDemandePaypal(doc.id) + '">✅ Paiement reçu : créer le code + l’e-mail</button>';
       if (d.codeAcces) {
         const subject = encodeURIComponent('Votre code d’accès — ' + (d.titre || 'livre PDF'));
-        const libraryUrl = new URL('mes-livres.html?code=' + encodeURIComponent(d.codeAcces), window.location.href).href;
-        const body = encodeURIComponent('Bonjour' + (d.nom ? ' ' + d.nom : '') + ',\n\nVoici votre code d’accès pour « ' + d.titre + ' » : ' + d.codeAcces + '\n\nOuvrez ce lien et connectez-vous ou créez votre compte avec l’adresse e-mail de l’achat :\n' + libraryUrl);
+        const libraryLink = new URL('mes-livres.html', window.location.href);
+        libraryLink.searchParams.set('code', d.codeAcces);
+        if (d.email) libraryLink.searchParams.set('email', d.email);
+        const libraryUrl = libraryLink.href;
+        const bodyText = 'Bonjour' + (d.nom ? ' ' + d.nom : '') + ',\n\nVotre paiement pour « ' + (d.titre || 'votre livre') + ' » a été vérifié. Voici votre code : ' + d.codeAcces + '\n\nOuvrez Ma Bibliothèque :\n' + libraryUrl + '\n\nPremière connexion : saisis cette adresse e-mail et ce code. Le code sert de mot de passe et débloque le livre. Si tu as déjà un compte, connecte-toi avec ton ancien mot de passe, puis saisis le nouveau code ; il deviendra ton mot de passe pour la prochaine connexion.';
+        const body = encodeURIComponent(bodyText);
         actions += '<button type="button" class="btn btn-or btn-sm" data-paypal-send-code="' + escapeDemandePaypal(doc.id) + '">' + (d.statut === 'code_envoye' ? '🔁 Renvoyer le code' : '📧 Envoyer le code au client') + '</button>';
         actions += '<a class="btn btn-outline btn-sm" href="mailto:' + encodeURIComponent(d.email || '') + '?subject=' + subject + '&body=' + body + '">✉️ E-mail de secours</a>';
+        const whatsappClient = String(d.whatsapp || '').replace(/\D/g, '');
+        if (whatsappClient.length >= 8) actions += '<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/' + whatsappClient + '?text=' + encodeURIComponent(bodyText) + '">📱 WhatsApp acheteur</a>';
+        else actions += '<span class="item-meta" title="Le client n’a pas communiqué de numéro WhatsApp">WhatsApp non renseigné</span>';
         if (d.statut !== 'code_envoye') actions += '<button type="button" class="btn btn-outline btn-sm" data-paypal-sent="' + escapeDemandePaypal(doc.id) + '">Marquer envoyé manuellement</button>';
       }
       actions += '<button type="button" class="btn btn-outline btn-danger btn-sm" data-paypal-delete="' + escapeDemandePaypal(doc.id) + '" title="Supprimer la demande et son code associé">🗑️ Supprimer</button>';
-      row.innerHTML = '<div class="item-info" style="flex:1;min-width:0"><div class="item-title">' + escapeDemandePaypal(d.titre || d.slugLivre || 'Livre PDF') + ' · ' + Number(d.montantXof || 0).toLocaleString('fr-FR') + ' FCFA (' + Number(d.montantEur || 0) + ' €)</div><div class="item-meta">' + escapeDemandePaypal(d.nom || 'Nom non renseigné') + ' · ' + escapeDemandePaypal(d.email || '') + '</div><div class="item-meta">' + escapeDemandePaypal(labels[d.statut] || d.statut || 'Statut inconnu') + (d.dateCreation ? ' · ' + formatTimestamp(d.dateCreation) : '') + (d.codeAcces ? ' · Code : ' + escapeDemandePaypal(d.codeAcces) : '') + '</div></div><div class="item-actions">' + actions + '</div>';
+      row.innerHTML = '<div class="item-info" style="flex:1;min-width:0"><div class="item-title">' + escapeDemandePaypal(d.titre || d.slugLivre || 'Livre PDF') + ' · ' + Number(d.montantXof || 0).toLocaleString('fr-FR') + ' FCFA (' + Number(d.montantEur || 0) + ' €)</div><div class="item-meta">' + escapeDemandePaypal(d.nom || 'Nom non renseigné') + ' · ' + escapeDemandePaypal(d.email || '') + (d.whatsapp ? ' · WhatsApp : ' + escapeDemandePaypal(d.whatsapp) : ' · WhatsApp non renseigné') + '</div><div class="item-meta">' + escapeDemandePaypal(labels[d.statut] || d.statut || 'Statut inconnu') + (d.dateCreation ? ' · ' + formatTimestamp(d.dateCreation) : '') + (d.codeAcces ? ' · Code : ' + escapeDemandePaypal(d.codeAcces) : '') + '</div></div><div class="item-actions">' + actions + '</div>';
       list.appendChild(row);
     });
     }, err => { list.innerHTML = '<div class="empty-state">Chargement impossible : ' + escapeDemandePaypal(err.message) + '</div>'; });
@@ -2456,6 +2465,8 @@ async function creerCodePaypalEtPreparerEmail(requestId) {
       actif: true,
       code: codeFinal,
       email: String(demande.email || '').trim(),
+      whatsapp: String(demande.whatsapp || '').trim(),
+      nom: String(demande.nom || '').trim(),
       note: 'Paiement PayPal vérifié · demande ' + requestId,
       statut: 'actif',
       dateCreation: firebase.firestore.FieldValue.serverTimestamp()
@@ -2476,11 +2487,14 @@ async function envoyerCodePaypalAuClient(requestId, demandeConnue, codeConnu) {
   const demande = demandeConnue || (snap && snap.exists ? snap.data() : null);
   const code = codeConnu || (demande && demande.codeAcces);
   if (!demande || !code || !demande.email) throw new Error('Demande, code ou e-mail client manquant.');
-  const libraryUrl = new URL('mes-livres.html?code=' + encodeURIComponent(code), window.location.href).href;
+  const libraryLink = new URL('mes-livres.html', window.location.href);
+  libraryLink.searchParams.set('code', code);
+  libraryLink.searchParams.set('email', String(demande.email).trim());
+  const libraryUrl = libraryLink.href;
   const message = 'Bonjour' + (demande.nom ? ' ' + demande.nom : '') + ',\n\n' +
     'Votre paiement pour « ' + (demande.titre || 'votre livre') + ' » a été vérifié. Voici votre code d’accès : ' + code + '\n\n' +
-    'Ouvrez ce lien, puis connectez-vous ou créez votre compte avec l’adresse e-mail utilisée pour l’achat :\n' + libraryUrl + '\n\n' +
-    'Le code sera déjà renseigné dans la bibliothèque.';
+    'Ouvrez « Ma Bibliothèque » avec ce lien :\n' + libraryUrl + '\n\n' +
+    'Ouvrez Ma Bibliothèque avec le lien ci-dessus. Première connexion : saisissez l’adresse e-mail de cet achat et ce code ; le code sert de mot de passe et débloque le livre automatiquement. Si vous avez déjà un compte, connectez-vous avec son ancien mot de passe, puis saisissez le nouveau code ; il deviendra votre mot de passe pour la prochaine connexion.';
   try {
     await envoyerEmailFormSubmitPaypal({
       sujet: 'Votre code d’accès — ' + (demande.titre || 'livre PDF'),
@@ -3664,8 +3678,12 @@ async function loadAcces() {
       });
 
       row.querySelector('[data-wa]').addEventListener('click', () => {
-        const msg = 'Bonjour ! Voici votre code d\'accès pour « ' + (d.titre || 'contenu') + ' » : ' + code + '\n\nRendez-vous sur acces.html pour l\'utiliser.';
-        const num = CONFIG.whatsappAdmin || '22967668799';
+        const lienAccesObj = new URL('mes-livres.html', window.location.href);
+        lienAccesObj.searchParams.set('code', code);
+        if (d.email) lienAccesObj.searchParams.set('email', d.email);
+        const lienAcces = lienAccesObj.href;
+        const msg = 'Bonjour' + (d.nom ? ' ' + d.nom : '') + ' ! Voici votre code pour « ' + (d.titre || 'contenu') + ' » : ' + code + '\n\nPremière connexion : utilisez votre adresse e-mail d’achat et ce code ; il sert de mot de passe et débloque le livre. Si vous avez déjà un compte, connectez-vous avec l’ancien mot de passe puis saisissez ce nouveau code ; il deviendra votre mot de passe pour la prochaine connexion.\n\nMa Bibliothèque :\n' + lienAcces;
+        const num = String(d.whatsapp || CONFIG.whatsappAdmin || '22967668799').replace(/\D/g, '');
         window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(msg), '_blank');
       });
 
