@@ -1181,6 +1181,9 @@ h1, h2, h3 { font-family: var(--font-titres); font-weight: 700; color: var(--bla
     <div class="card">
       <div class="card-title">💳 Demandes de paiement PayPal</div>
       <div class="card-sub">Vérifie le paiement dans PayPal avant de préparer un code. La déclaration du client n’est pas une preuve de paiement.</div>
+      <button type="button" class="btn btn-outline btn-sm" id="btnPaypalNotifications" style="margin:0 0 12px;">🔔 Activer les notifications sur cet appareil</button>
+      <div class="hint" style="margin-bottom:12px;">Laisse cette page ouverte dans le navigateur pour recevoir les nouvelles demandes en direct.</div>
+      <div class="alert alert-info"><span>ℹ️</span><span><strong>Simple :</strong> vérifie d’abord l’argent dans PayPal, puis clique sur « Paiement reçu : créer le code + l’envoyer ». Le code est créé et l’e-mail part directement au client ; tu reçois une copie. Au premier envoi FormSubmit, confirme une fois l’adresse depuis ta boîte. Le signalement du client ne confirme jamais le paiement.</span></div>
       <div class="items-list" id="demandesPaypalList"><div class="empty-state">Chargement…</div></div>
     </div>
 
@@ -2261,17 +2264,82 @@ function loadAll() {
 function escapeDemandePaypal(value) {
   return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+const EMAIL_VENDEUR_PAYPAL = 'groupe.gbemadoyomin@gmail.com';
+const EMAIL_COPIE_PAYPAL = 'cabinetgbemadoyomin@gmail.com';
+async function envoyerEmailFormSubmitPaypal({ sujet, emailClient, message, copies }) {
+  const fields = new URLSearchParams();
+  fields.set('_subject', sujet);
+  fields.set('_cc', [EMAIL_COPIE_PAYPAL, ...(copies || [])].filter(Boolean).join(','));
+  fields.set('_replyto', emailClient || '');
+  fields.set('email', emailClient || '');
+  fields.set('message', message);
+  fields.set('_url', window.location.href);
+  const response = await fetch('https://formsubmit.co/ajax/' + encodeURIComponent(EMAIL_VENDEUR_PAYPAL), {
+    method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: fields.toString()
+  });
+  let result = {};
+  try { result = await response.json(); } catch (_) {}
+  if (!response.ok || !(result.success === true || result.success === 'true')) throw new Error(result.message || 'FormSubmit n’a pas confirmé l’envoi.');
+  return result;
+}
 let demandesPaypalUnsubscribe = null;
 let demandesPaypalPremiereLecture = true;
+const PAYPAL_NOTIFICATIONS_KEY = 'gg_paypal_browser_notifications';
+function signalerDemandePaypal(titre, texte, id) {
+  toast('info', titre, texte);
+  if (document.visibilityState === 'visible' || !('Notification' in window) || Notification.permission !== 'granted' || localStorage.getItem(PAYPAL_NOTIFICATIONS_KEY) !== '1') return;
+  const notification = new Notification(titre, {
+    body: texte + '\nVérifie la réception dans PayPal avant de créer le code.',
+    icon: 'logo-gg.jpeg',
+    tag: 'paypal-' + id
+  });
+  notification.onclick = () => {
+    window.focus();
+    const ongletAcces = document.querySelector('[data-tab="acces"]');
+    if (ongletAcces) ongletAcces.click();
+    notification.close();
+  };
+}
+const btnPaypalNotifications = document.getElementById('btnPaypalNotifications');
+if (btnPaypalNotifications) {
+  const refreshPaypalNotificationButton = () => {
+    btnPaypalNotifications.textContent = localStorage.getItem(PAYPAL_NOTIFICATIONS_KEY) === '1'
+      ? '✅ Notifications activées sur cet appareil'
+      : '🔔 Activer les notifications sur cet appareil';
+  };
+  refreshPaypalNotificationButton();
+  btnPaypalNotifications.addEventListener('click', async () => {
+    if (!('Notification' in window)) {
+      toast('warning', 'Notifications indisponibles', 'Ce navigateur ne prend pas en charge les notifications. Garde l’admin ouvert pour voir les alertes en direct.');
+      return;
+    }
+    try {
+      const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      if (permission !== 'granted') {
+        localStorage.removeItem(PAYPAL_NOTIFICATIONS_KEY);
+        toast('warning', 'Autorisation refusée', 'Autorise les notifications du site dans les réglages du navigateur.');
+        refreshPaypalNotificationButton();
+        return;
+      }
+      localStorage.setItem(PAYPAL_NOTIFICATIONS_KEY, '1');
+      refreshPaypalNotificationButton();
+      toast('success', 'Notifications activées', 'Les nouvelles demandes PayPal signalées apparaîtront sur cet appareil si l’admin reste ouvert.');
+    } catch (err) {
+      toast('error', 'Activation impossible', err.message || 'Vérifie les réglages du navigateur.');
+    }
+  });
+}
 function loadDemandesPaypal() {
   const list = document.getElementById('demandesPaypalList');
   if (!list || demandesPaypalUnsubscribe) return;
   try {
     demandesPaypalUnsubscribe = db.collection('demandes_paypal').onSnapshot(snap => {
     if (!demandesPaypalPremiereLecture) {
-      snap.docChanges().filter(change => change.type === 'added').forEach(change => {
+      snap.docChanges().forEach(change => {
         const demande = change.doc.data();
-        toast('info', 'Nouvelle demande PayPal', (demande.titre || demande.slugLivre || 'PDF') + ' · ' + (demande.email || 'e-mail manquant'));
+        const article = (demande.titre || demande.slugLivre || 'PDF') + ' · ' + (demande.email || 'e-mail manquant');
+        if (change.type === 'added') signalerDemandePaypal('Nouvelle demande PayPal', article, change.doc.id);
+        else if (change.type === 'modified' && demande.statut === 'paiement_signale') signalerDemandePaypal('Paiement PayPal signalé', article, change.doc.id);
       });
     }
     demandesPaypalPremiereLecture = false;
@@ -2287,12 +2355,14 @@ function loadDemandesPaypal() {
       const labels = { demande_creee: 'Demande créée — paiement non confirmé', paiement_signale: 'Client dit avoir payé — à vérifier', paiement_verifie: 'Paiement vérifié', code_genere: 'Code généré', code_envoye: 'Code envoyé' };
       const row = document.createElement('div'); row.className = 'item-row';
       let actions = '';
-      if (d.statut === 'paiement_verifie' && !d.codeAcces) actions += '<button type="button" class="btn btn-or btn-sm" data-paypal-prepare="' + escapeDemandePaypal(doc.id) + '">🔐 Préparer le code</button>';
-      else if (!d.codeAcces && d.statut !== 'paiement_verifie') actions += '<button type="button" class="btn btn-outline btn-sm" data-paypal-verify="' + escapeDemandePaypal(doc.id) + '">✅ Paiement vérifié</button>';
-      if (d.codeAcces && d.statut !== 'code_envoye') {
+      if (!d.codeAcces) actions += '<button type="button" class="btn btn-or btn-sm" data-paypal-complete="' + escapeDemandePaypal(doc.id) + '">✅ Paiement reçu : créer le code + l’e-mail</button>';
+      if (d.codeAcces) {
         const subject = encodeURIComponent('Votre code d’accès — ' + (d.titre || 'livre PDF'));
-        const body = encodeURIComponent('Bonjour' + (d.nom ? ' ' + d.nom : '') + ',\n\nVoici votre code d’accès pour « ' + d.titre + ' » : ' + d.codeAcces + '\n\nConnectez-vous au site et saisissez ce code dans l’espace d’accès.');
-        actions += '<a class="btn btn-outline btn-sm" href="mailto:' + encodeURIComponent(d.email || '') + '?subject=' + subject + '&body=' + body + '">✉️ Préparer l’e-mail</a><button type="button" class="btn btn-outline btn-sm" data-paypal-sent="' + escapeDemandePaypal(doc.id) + '">Marquer envoyé</button>';
+        const libraryUrl = new URL('mes-livres.html?code=' + encodeURIComponent(d.codeAcces), window.location.href).href;
+        const body = encodeURIComponent('Bonjour' + (d.nom ? ' ' + d.nom : '') + ',\n\nVoici votre code d’accès pour « ' + d.titre + ' » : ' + d.codeAcces + '\n\nOuvrez ce lien et connectez-vous ou créez votre compte avec l’adresse e-mail de l’achat :\n' + libraryUrl);
+        actions += '<button type="button" class="btn btn-or btn-sm" data-paypal-send-code="' + escapeDemandePaypal(doc.id) + '">' + (d.statut === 'code_envoye' ? '🔁 Renvoyer le code' : '📧 Envoyer le code au client') + '</button>';
+        actions += '<a class="btn btn-outline btn-sm" href="mailto:' + encodeURIComponent(d.email || '') + '?subject=' + subject + '&body=' + body + '">✉️ E-mail de secours</a>';
+        if (d.statut !== 'code_envoye') actions += '<button type="button" class="btn btn-outline btn-sm" data-paypal-sent="' + escapeDemandePaypal(doc.id) + '">Marquer envoyé manuellement</button>';
       }
       row.innerHTML = '<div class="item-info" style="flex:1;min-width:0"><div class="item-title">' + escapeDemandePaypal(d.titre || d.slugLivre || 'Livre PDF') + ' · ' + Number(d.montantXof || 0).toLocaleString('fr-FR') + ' FCFA (' + Number(d.montantEur || 0) + ' €)</div><div class="item-meta">' + escapeDemandePaypal(d.nom || 'Nom non renseigné') + ' · ' + escapeDemandePaypal(d.email || '') + '</div><div class="item-meta">' + escapeDemandePaypal(labels[d.statut] || d.statut || 'Statut inconnu') + (d.dateCreation ? ' · ' + formatTimestamp(d.dateCreation) : '') + (d.codeAcces ? ' · Code : ' + escapeDemandePaypal(d.codeAcces) : '') + '</div></div><div class="item-actions">' + actions + '</div>';
       list.appendChild(row);
@@ -2300,13 +2370,82 @@ function loadDemandesPaypal() {
     }, err => { list.innerHTML = '<div class="empty-state">Chargement impossible : ' + escapeDemandePaypal(err.message) + '</div>'; });
   } catch (err) { list.innerHTML = '<div class="empty-state">Chargement impossible : ' + escapeDemandePaypal(err.message) + '</div>'; }
 }
+
+async function creerCodePaypalEtPreparerEmail(requestId) {
+  const demandeRef = db.collection('demandes_paypal').doc(requestId);
+  let demande, codeFinal;
+  await db.runTransaction(async transaction => {
+    const demandeSnap = await transaction.get(demandeRef);
+    if (!demandeSnap.exists) throw new Error('Cette demande n’existe plus. Actualise la page.');
+    demande = demandeSnap.data();
+
+    if (demande.codeAcces) {
+      codeFinal = demande.codeAcces;
+      return;
+    }
+
+    codeFinal = genererCode('livre');
+    const codeRef = db.collection('acces').doc(codeFinal);
+    const codeSnap = await transaction.get(codeRef);
+    if (codeSnap.exists) throw new Error('Collision de code rare. Clique une nouvelle fois pour réessayer.');
+
+    transaction.set(codeRef, {
+      titre: demande.titre || 'PDF — ' + (demande.slugLivre || ''),
+      type: 'livre',
+      lien: new URL('mes-livres.html', window.location.href).href,
+      slug_livre: demande.slugLivre || '',
+      duree: 0,
+      dureeValidite: 0,
+      dateExpiration: null,
+      usageUnique: false,
+      utilise: false,
+      actif: true,
+      code: codeFinal,
+      email: String(demande.email || '').trim(),
+      note: 'Paiement PayPal vérifié · demande ' + requestId,
+      statut: 'actif',
+      dateCreation: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    transaction.update(demandeRef, {
+      statut: 'code_genere',
+      codeAcces: codeFinal,
+      dateVerification: firebase.firestore.FieldValue.serverTimestamp(),
+      dateGenerationCode: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  });
+
+  await envoyerCodePaypalAuClient(requestId, demande, codeFinal);
+}
+
+async function envoyerCodePaypalAuClient(requestId, demandeConnue, codeConnu) {
+  const snap = demandeConnue ? null : await db.collection('demandes_paypal').doc(requestId).get();
+  const demande = demandeConnue || (snap && snap.exists ? snap.data() : null);
+  const code = codeConnu || (demande && demande.codeAcces);
+  if (!demande || !code || !demande.email) throw new Error('Demande, code ou e-mail client manquant.');
+  const libraryUrl = new URL('mes-livres.html?code=' + encodeURIComponent(code), window.location.href).href;
+  const message = 'Bonjour' + (demande.nom ? ' ' + demande.nom : '') + ',\n\n' +
+    'Votre paiement pour « ' + (demande.titre || 'votre livre') + ' » a été vérifié. Voici votre code d’accès : ' + code + '\n\n' +
+    'Ouvrez ce lien, puis connectez-vous ou créez votre compte avec l’adresse e-mail utilisée pour l’achat :\n' + libraryUrl + '\n\n' +
+    'Le code sera déjà renseigné dans la bibliothèque.';
+  await envoyerEmailFormSubmitPaypal({
+    sujet: 'Votre code d’accès — ' + (demande.titre || 'livre PDF'),
+    emailClient: String(demande.email).trim(),
+    copies: [String(demande.email).trim()],
+    message
+  });
+  await db.collection('demandes_paypal').doc(requestId).update({ statut: 'code_envoye', dateEnvoiCode: firebase.firestore.FieldValue.serverTimestamp() });
+  toast('success', 'Code envoyé par e-mail', 'Le client et les deux adresses du vendeur reçoivent une copie.');
+}
+
 document.getElementById('demandesPaypalList').addEventListener('click', async e => {
-  const verify = e.target.closest('[data-paypal-verify]'), prepare = e.target.closest('[data-paypal-prepare]'), sent = e.target.closest('[data-paypal-sent]');
+  const complete = e.target.closest('[data-paypal-complete]'), sendCode = e.target.closest('[data-paypal-send-code]'), prepare = e.target.closest('[data-paypal-prepare]'), sent = e.target.closest('[data-paypal-sent]');
   try {
-    if (verify) {
-      if (!confirm('As-tu vérifié dans PayPal que le montant reçu correspond bien à cette demande ?')) return;
-      await db.collection('demandes_paypal').doc(verify.dataset.paypalVerify).update({ statut: 'paiement_verifie', dateVerification: firebase.firestore.FieldValue.serverTimestamp() });
-      toast('success', 'Paiement marqué comme vérifié'); loadDemandesPaypal();
+    if (complete) {
+      if (!confirm('As-tu vérifié dans PayPal que le montant exact a bien été reçu ? Cette action va créer le code et l’envoyer au client par e-mail.')) return;
+      await creerCodePaypalEtPreparerEmail(complete.dataset.paypalComplete);
+    } else if (sendCode) {
+      const requestId = sendCode.dataset.paypalSendCode;
+      await envoyerCodePaypalAuClient(requestId);
     } else if (prepare) {
       const doc = await db.collection('demandes_paypal').doc(prepare.dataset.paypalPrepare).get(); if (!doc.exists) return;
       const d = doc.data();
@@ -3366,11 +3505,14 @@ async function loadAcces() {
     docs.forEach(doc => {
       const code = doc.id;
       const d = doc.data();
+      // Les anciens codes n’avaient que `statut`; garder leur état historique.
+      const estActif = d.actif === true || (d.actif == null && d.statut === 'actif');
+      const dureeValidite = Number(d.dureeValidite != null ? d.dureeValidite : (d.duree || 0));
       const expire = d.dateExpiration && d.dateExpiration.toDate ? d.dateExpiration.toDate().getTime() : null;
-      const estExpire = expire && expire < now && d.dureeValidite > 0;
+      const estExpire = expire && expire < now && dureeValidite > 0;
 
       let badge = '';
-      if (!d.actif) {
+      if (!estActif) {
         badge = '<span class="badge badge-inactif">🚫 Désactivé</span>';
         countInactif++;
       } else if (estExpire) {
@@ -3389,10 +3531,10 @@ async function loadAcces() {
         titre: d.titre || '',
         type: d.type || '',
         lien: d.lien || '',
-        actif: d.actif ? 'OUI' : 'NON',
+        actif: estActif ? 'OUI' : 'NON',
         utilise: d.utilise ? 'OUI' : 'NON',
         expire: estExpire ? 'OUI' : 'NON',
-        duree: d.dureeValidite || 0,
+        duree: dureeValidite,
         email: d.email || '',
         note: d.note || '',
         statut: badge.replace(/<[^>]+>/g, '').trim()
@@ -3409,7 +3551,7 @@ async function loadAcces() {
           <div class="item-meta">
             ${d.titre || 'Sans titre'}
             ${d.type ? ' • ' + d.type : ''}
-            ${d.dureeValidite > 0 ? ' • expire dans ' + d.dureeValidite + 'j' : ' • illimité'}
+            ${dureeValidite > 0 ? ' • validité ' + dureeValidite + 'j' : ' • illimité'}
             ${d.dateCreation ? ' • créé le ' + formatTimestamp(d.dateCreation) : ''}
           </div>
           ${d.lien ? `<div class="item-meta" style="word-break:break-all; margin-top:4px; color:var(--text-muted);">🔗 ${d.lien}</div>` : ''}
@@ -3418,7 +3560,7 @@ async function loadAcces() {
         <div class="item-actions">
           <button class="btn btn-outline btn-sm" data-copy="${code}">📋 Copier</button>
           <button class="btn btn-outline btn-sm" data-wa="${code}">📱 WhatsApp</button>
-          <button class="btn btn-outline btn-sm" data-toggle="${code}" data-actif="${d.actif ? 'true' : 'false'}">${d.actif ? '🚫' : '✅'}</button>
+          <button class="btn btn-outline btn-sm" data-toggle="${code}" data-actif="${estActif ? 'true' : 'false'}">${estActif ? '🚫' : '✅'}</button>
           <button class="btn btn-outline btn-danger btn-sm" data-del="${code}">🗑️</button>
         </div>`;
 
@@ -3436,7 +3578,7 @@ async function loadAcces() {
       row.querySelector('[data-toggle]').addEventListener('click', async (ev) => {
         const actif = ev.currentTarget.dataset.actif === 'true';
         try {
-          await db.collection('acces').doc(code).update({ actif: !actif });
+          await db.collection('acces').doc(code).update({ actif: !actif, statut: !actif ? 'actif' : 'desactive' });
           toast('success', 'Statut modifié', !actif ? 'Code activé' : 'Code désactivé');
           loadAcces();
         } catch (err) { toast('error', 'Erreur', err.message); }
@@ -3530,13 +3672,21 @@ document.getElementById('formAcces').addEventListener('submit', async (e) => {
 
   setLoading(btn, true, 'Génération…');
   try {
+    const dateExpiration = duree > 0
+      ? firebase.firestore.Timestamp.fromDate(new Date(Date.now() + duree * 24 * 60 * 60 * 1000))
+      : null;
     const data = {
       titre: titre,
       type: type,
       lien: lien,
       slug_livre: slugLivre, // ON ENREGISTRE LE SLUG ICI
+      // Champs attendus par la page de gestion et la validation des accès.
       duree: duree,
+      dureeValidite: duree,
+      dateExpiration: dateExpiration,
       usageUnique: usageUnique,
+      utilise: false,
+      actif: true,
       code: codeFinal,
       email: email,
       note: note,
@@ -3544,7 +3694,13 @@ document.getElementById('formAcces').addEventListener('submit', async (e) => {
       dateCreation: firebase.firestore.FieldValue.serverTimestamp()
     };
 
-    await db.collection('acces').doc(codeFinal).set(data);
+    const codeRef = db.collection('acces').doc(codeFinal);
+    const codeExistant = await codeRef.get();
+    if (codeExistant.exists) {
+      toast('error', 'Code déjà utilisé', 'Choisis un autre code ou laisse le champ vide pour en générer un nouveau.');
+      return;
+    }
+    await codeRef.set(data);
     if (paypalRequestId) {
       try {
         await db.collection('demandes_paypal').doc(paypalRequestId).update({ statut: 'code_genere', codeAcces: codeFinal, dateGenerationCode: firebase.firestore.FieldValue.serverTimestamp() });
