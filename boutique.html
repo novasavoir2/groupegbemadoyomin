@@ -1719,21 +1719,26 @@ if ('serviceWorker' in navigator) {
 </script>
 
 </div>  
+<style>
+@keyframes ggWhatsappPulse { 0%,100% { box-shadow:0 6px 18px rgba(37,211,102,.20); transform:translateY(0); } 50% { box-shadow:0 9px 26px rgba(37,211,102,.42); transform:translateY(-1px); } }
+.gg-whatsapp-recommande { animation:ggWhatsappPulse 2.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .gg-whatsapp-recommande { animation:none; } }
+</style>
 <div id="paypal-demande-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.86);z-index:2500;align-items:center;justify-content:center;padding:16px;">
   <div style="position:relative;width:min(100%,480px);max-height:90vh;overflow:auto;background:#111;padding:26px;border:1px solid #b8922e;border-radius:8px;color:#f0ebe0;">
     <button type="button" id="paypal-demande-close" aria-label="Fermer" style="position:absolute;right:12px;top:8px;color:#fff;font-size:1.5rem;">×</button>
     <h2 style="color:#d4af5a;margin:0 30px 10px 0;">Paiement PayPal</h2>
     <p id="paypal-demande-produit" style="margin-bottom:12px;"></p>
-    <div id="paypal-demande-info" style="padding:12px;background:#19160f;border:1px solid rgba(184,146,46,.3);border-radius:4px;font-size:.86rem;margin-bottom:14px;">La demande sera enregistrée et transmise par e-mail ; envoie aussi le message WhatsApp prérempli au vendeur. Après vérification du paiement, le vendeur t’enverra un code. Dans Ma Bibliothèque, première connexion : adresse e-mail d’achat + code comme mot de passe.</div>
+    <div id="paypal-demande-info" style="padding:12px;background:#19160f;border:1px solid rgba(184,146,46,.3);border-radius:4px;font-size:.86rem;margin-bottom:14px;">Après enregistrement, WhatsApp est le moyen recommandé pour prévenir le vendeur. FormSubmit tente aussi un e-mail en arrière-plan, sans garantir sa réception. Après vérification du paiement, le vendeur t’enverra un code. Dans Ma Bibliothèque, première connexion : adresse e-mail d’achat + code comme mot de passe.</div>
     <label for="paypal-demande-nom" style="display:block;margin:10px 0 4px;">Nom (facultatif)</label><input id="paypal-demande-nom" type="text" maxlength="100" autocomplete="name" style="width:100%;padding:10px;background:#080808;color:#fff;border:1px solid #444;border-radius:4px;">
     <label for="paypal-demande-email" style="display:block;margin:10px 0 4px;">Adresse e-mail pour recevoir le code *</label><input id="paypal-demande-email" type="email" required maxlength="180" autocomplete="email" style="width:100%;padding:10px;background:#080808;color:#fff;border:1px solid #444;border-radius:4px;">
     <label for="paypal-demande-telephone" style="display:block;margin:10px 0 4px;">WhatsApp avec indicatif pays *</label><input id="paypal-demande-telephone" type="tel" required maxlength="20" autocomplete="tel" inputmode="tel" placeholder="Ex. +229 01 67 66 87 99" style="width:100%;padding:10px;background:#080808;color:#fff;border:1px solid #444;border-radius:4px;"><small style="display:block;color:#aaa;margin-top:4px;">Saisis le code pays. Après l’enregistrement, appuie sur WhatsApp puis sur « Envoyer » dans WhatsApp.</small>
     <button type="button" id="paypal-demande-creer" style="width:100%;margin-top:14px;padding:11px;background:linear-gradient(135deg,#d4af5a,#8a6a1f);color:#111;font-weight:700;border-radius:4px;">Enregistrer ma demande</button>
+    <a id="paypal-demande-whatsapp" class="gg-whatsapp-recommande" href="#" target="_blank" rel="noopener" style="display:none;text-align:center;margin-top:12px;padding:14px;background:linear-gradient(135deg,#25d366,#128c4a);color:#fff;font-weight:800;border-radius:6px;box-shadow:0 8px 22px rgba(37,211,102,.25);">🟢 WhatsApp recommandé — envoyer ma demande</a>
     <a id="paypal-demande-payer" href="#" target="_blank" rel="noopener" style="display:none;text-align:center;margin-top:10px;padding:11px;background:#0070ba;color:white;font-weight:700;border-radius:4px;">Ouvrir PayPal pour payer</a>
     <button type="button" id="paypal-demande-signaler" style="display:none;width:100%;margin-top:10px;padding:11px;background:#252525;color:#f0ebe0;border:1px solid #777;border-radius:4px;">J’ai déjà envoyé le paiement</button>
-    <a id="paypal-demande-whatsapp" href="#" target="_blank" rel="noopener" style="display:none;text-align:center;margin-top:10px;padding:10px;color:#9be7a6;border:1px solid #38794a;border-radius:4px;">Envoyer aussi la demande au vendeur sur WhatsApp</a>
     <p id="paypal-demande-statut" role="status" aria-live="polite" style="margin-top:10px;font-size:.82rem;color:#d4af5a;"></p>
-    <p style="font-size:.72rem;color:#aaa;margin-top:12px;">La demande est enregistrée sur le site et transmise par e-mail. Le bouton WhatsApp ouvre un message prérempli : il faut appuyer sur « Envoyer » dans WhatsApp. Le signalement ne confirme pas le paiement : le vendeur vérifiera PayPal avant de générer le code.</p>
+    <p style="font-size:.72rem;color:#aaa;margin-top:12px;">WhatsApp ouvre un message prérempli : appuie sur « Envoyer » dans WhatsApp pour le transmettre. FormSubmit est une tentative secondaire et sa réception n’est pas garantie. Le signalement ne confirme pas le paiement : le vendeur vérifiera PayPal avant de générer le code.</p>
   </div>
 </div>
 <div id="auth-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 2000; align-items: center; justify-content: center;">
@@ -1818,6 +1823,11 @@ document.addEventListener('DOMContentLoaded', function() {
       lien.href = 'https://wa.me/' + numero + '?text=' + encodeURIComponent(message);
       lien.style.display = 'block';
     }
+    document.getElementById('paypal-demande-whatsapp').addEventListener('click', () => {
+      const statut = document.getElementById('paypal-demande-statut');
+      statut.textContent = 'WhatsApp s’ouvre avec le message prêt. Appuie sur « Envoyer » dans WhatsApp pour prévenir le vendeur.';
+      statut.style.color = '#8ce99a';
+    });
     const paypalClose = () => { paypalModal.style.display = 'none'; };
     document.getElementById('paypal-demande-close').addEventListener('click', paypalClose);
     paypalModal.addEventListener('click', e => { if (e.target === paypalModal) paypalClose(); });
@@ -1913,10 +1923,11 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('paypal-demande-signaler').style.display = 'block';
         preparerWhatsAppDemande();
         const statutDemande = document.getElementById('paypal-demande-statut');
-        statutDemande.textContent = 'Demande enregistrée. Envoie aussi le message WhatsApp au vendeur, puis ouvre PayPal. La transmission e-mail se fait en arrière-plan ; vérifie la boîte du vendeur si besoin.';
+        statutDemande.textContent = '✅ Demande enregistrée. Étape recommandée : envoie le message WhatsApp au vendeur, puis ouvre PayPal.';
+        statutDemande.style.color = '#8ce99a';
         btn.style.display = 'none';
         envoyerAlertePaypalVendeurs('Nouvelle demande PayPal — ' + paypalProduct.titre, nom, email, paypalProduct.titre, paypalProduct.prixXof, paypalProduct.prixEur, 'Le client a lancé une demande; paiement non confirmé', whatsapp)
-          .then(() => { if (statutDemande.textContent.startsWith('Demande enregistrée.')) statutDemande.textContent = 'Demande enregistrée et formulaire transmis. Envoie aussi le message WhatsApp au vendeur, puis ouvre PayPal.'; })
+          .then(() => { if (statutDemande.textContent.startsWith('✅ Demande enregistrée.')) statutDemande.textContent += ' La tentative e-mail secondaire a été transmise.'; })
           .catch(error => { console.warn('Alerte e-mail FormSubmit:', error); if (statutDemande.textContent.startsWith('Demande enregistrée.')) statutDemande.textContent = 'Demande enregistrée. L’e-mail n’est pas confirmé : envoie le message WhatsApp au vendeur, puis ouvre PayPal.'; });
       } catch (err) {
         console.error('Demande PayPal non enregistrée:', err);
