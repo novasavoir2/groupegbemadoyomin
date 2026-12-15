@@ -1401,6 +1401,14 @@ if ('serviceWorker' in navigator) {
     raw = String(raw).trim();
     return /^https?:\/\//i.test(raw) ? raw : '';
   }
+  function cloudinaryH264Url(url) {
+    try {
+      var parsed = new URL(url);
+      if (!/(^|\.)res\.cloudinary\.com$/i.test(parsed.hostname) || !/\/video\/upload\//i.test(parsed.pathname)) return '';
+      parsed.pathname = parsed.pathname.replace('/video/upload/', '/video/upload/f_mp4,vc_h264/');
+      return parsed.href;
+    } catch (_) { return ''; }
+  }
   function renderImages(item) {
     var urls = [item.image].concat(Array.isArray(item.images) ? item.images : [])
       .map(mediaHttpUrl).filter(function (url, index, all) { return url && all.indexOf(url) === index; });
@@ -1423,7 +1431,11 @@ if ('serviceWorker' in navigator) {
       var isDirectVideo = /\.(mp4|webm|ogg|m4v|mov)(?:$)/i.test(path) || isCloudinaryVideo;
       var label = 'Vidéo ' + (index + 1);
       if (isDirectVideo) {
-        return '<div class="dec-detail-video"><video controls playsinline preload="metadata" src="' + safeUrl + '" aria-label="' + escapeHtml(label + ' — ' + (item.titre || 'Découvrir')) + '"></video><div class="dec-detail-video-label">' + escapeHtml(label) + '</div></div>';
+        var h264Url = isCloudinaryVideo ? cloudinaryH264Url(url) : '';
+        var videoSources = h264Url
+          ? '<source src="' + escapeHtml(h264Url) + '" type="video/mp4"><source src="' + safeUrl + '">'
+          : '<source src="' + safeUrl + '">';
+        return '<div class="dec-detail-video"><video controls playsinline preload="metadata" aria-label="' + escapeHtml(label + ' — ' + (item.titre || 'Découvrir')) + '">' + videoSources + 'Votre navigateur ne peut pas lire cette vidéo. <a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer">Ouvrir la vidéo</a></video><div class="dec-detail-video-label">' + escapeHtml(label) + '</div></div>';
       }
       var provider = detecterPlateforme(url);
       var embedUrl = provider && provider.embed ? mediaHttpUrl(provider.embed) : '';
