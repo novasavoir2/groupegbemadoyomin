@@ -330,6 +330,14 @@ section { padding-block: var(--espace-xl); }
 }
 .dec-detail-image { margin-top: 16px; max-width: 100%; border-radius: 4px; overflow: hidden; border: 1px solid var(--border-discret); }
 .dec-detail-image img { width: 100%; height: auto; display: block; }
+.dec-detail-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 16px; }
+.dec-detail-gallery .dec-detail-image { margin-top: 0; }
+.dec-detail-videos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; margin-top: 18px; }
+.dec-detail-video { min-width: 0; overflow: hidden; border: 1px solid var(--border-discret); border-radius: 6px; background: var(--noir-2); }
+.dec-detail-video video, .dec-detail-video iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
+.dec-detail-video-link { display: flex; min-height: 96px; align-items: center; justify-content: center; gap: 10px; padding: 18px; color: var(--or-clair); text-align: center; text-decoration: none; }
+.dec-detail-video-link:hover { background: rgba(184,146,46,.08); }
+.dec-detail-video-label { padding: 8px 10px; color: var(--text-muted); font-size: .78rem; }
 .dec-detail-resume { color: var(--or-clair); margin-top: 14px !important; }
 @media (max-width: 640px) {
   .dec-detail summary { padding: 14px 16px; font-size: 0.95rem; }
@@ -1388,6 +1396,44 @@ if ('serviceWorker' in navigator) {
     return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;')
       .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
+  function mediaHttpUrl(value) {
+    var raw = typeof value === 'string' ? value : (value && (value.url || value.src || value.lien)) || '';
+    raw = String(raw).trim();
+    return /^https?:\/\//i.test(raw) ? raw : '';
+  }
+  function renderImages(item) {
+    var urls = [item.image].concat(Array.isArray(item.images) ? item.images : [])
+      .map(mediaHttpUrl).filter(function (url, index, all) { return url && all.indexOf(url) === index; });
+    if (!urls.length) return '';
+    return '<div class="dec-detail-gallery">' + urls.map(function (url, index) {
+      return '<div class="dec-detail-image"><img src="' + escapeHtml(url) + '" alt="' + escapeHtml(item.titre || 'Image') + (urls.length > 1 ? ' — ' + (index + 1) : '') + '" loading="lazy" decoding="async"></div>';
+    }).join('') + '</div>';
+  }
+  function renderVideos(item) {
+    var sources = Array.isArray(item.videos) ? item.videos.slice() : (item.videos ? [item.videos] : []);
+    if (item.videoURL) sources.push(item.videoURL);
+    var urls = sources.map(mediaHttpUrl).filter(function (url, index, all) { return url && all.indexOf(url) === index; });
+    if (!urls.length) return '';
+    var cards = urls.map(function (url, index) {
+      var safeUrl = escapeHtml(url);
+      var parsed;
+      try { parsed = new URL(url); } catch (_) { return ''; }
+      var path = parsed.pathname.toLowerCase();
+      var isCloudinaryVideo = /(^|\.)res\.cloudinary\.com$/i.test(parsed.hostname) && /\/video\/upload\//i.test(path);
+      var isDirectVideo = /\.(mp4|webm|ogg|m4v|mov)(?:$)/i.test(path) || isCloudinaryVideo;
+      var label = 'Vidéo ' + (index + 1);
+      if (isDirectVideo) {
+        return '<div class="dec-detail-video"><video controls playsinline preload="metadata" src="' + safeUrl + '" aria-label="' + escapeHtml(label + ' — ' + (item.titre || 'Découvrir')) + '"></video><div class="dec-detail-video-label">' + escapeHtml(label) + '</div></div>';
+      }
+      var provider = detecterPlateforme(url);
+      var embedUrl = provider && provider.embed ? mediaHttpUrl(provider.embed) : '';
+      if (embedUrl && (provider.nom === 'YouTube' || provider.nom === 'Vimeo' || provider.nom === 'Google Drive')) {
+        return '<div class="dec-detail-video"><iframe src="' + escapeHtml(embedUrl) + '" title="' + escapeHtml(label + ' — ' + (item.titre || 'Découvrir')) + '" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe><div class="dec-detail-video-label">' + escapeHtml(provider.nom) + '</div></div>';
+      }
+      return '<div class="dec-detail-video"><a class="dec-detail-video-link" href="' + safeUrl + '" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">▶️</span><span>Ouvrir ' + escapeHtml(provider && provider.nom || 'la vidéo') + '</span></a><div class="dec-detail-video-label">' + escapeHtml(label) + '</div></div>';
+    }).join('');
+    return cards ? '<div class="dec-detail-videos" aria-label="Vidéos du contenu">' + cards + '</div>' : '';
+  }
   function renderContenu(txt) {
     if (!txt) return '';
     return txt.split(/\n{2,}/).map(function (p) {
@@ -1461,9 +1507,8 @@ if ('serviceWorker' in navigator) {
             groups[cat].forEach(function (item) {
           var itemId = item.slug || item.id;
           var itemUrl = location.origin + location.pathname + '#' + itemId;
-          var img = item.image
-            ? '<div class="dec-detail-image"><img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.titre) + '" loading="lazy"></div>'
-            : '';
+          var img = renderImages(item);
+          var videos = renderVideos(item);
           var resume = item.resume
             ? '<p class="dec-detail-resume"><em>' + escapeHtml(item.resume) + '</em></p>'
             : '';
@@ -1473,7 +1518,7 @@ if ('serviceWorker' in navigator) {
               (item.sousCategorie ? '<span class="dec-detail-sub">' + escapeHtml(item.sousCategorie) + '</span>' : '') +
             '</summary>' +
             '<div class="dec-detail-body">' +
-              img + resume + renderContenu(item.contenu) +
+              img + resume + renderContenu(item.contenu) + videos +
               '<div class="eng-inline" data-type="decouvrir" data-id="' + escapeHtml(itemId) + '" data-url="' + escapeHtml(itemUrl) + '" data-titre="' + escapeHtml(item.titre) + '"></div>' +
               '<div class="eng-comments-zone" data-type="decouvrir" data-id="' + escapeHtml(itemId) + '"></div>' +
             '</div>' +
