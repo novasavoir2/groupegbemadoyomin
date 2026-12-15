@@ -1183,7 +1183,7 @@ h1, h2, h3 { font-family: var(--font-titres); font-weight: 700; color: var(--bla
       <div class="card-sub">Vérifie le paiement dans PayPal avant de préparer un code. La déclaration du client n’est pas une preuve de paiement.</div>
       <button type="button" class="btn btn-outline btn-sm" id="btnPaypalNotifications" style="margin:0 0 12px;">🔔 Activer les notifications sur cet appareil</button>
       <div class="hint" style="margin-bottom:12px;">Laisse cette page ouverte dans le navigateur pour recevoir les nouvelles demandes en direct.</div>
-      <div class="alert alert-info"><span>ℹ️</span><span><strong>Simple :</strong> vérifie d’abord l’argent dans PayPal, puis clique sur « Paiement reçu : créer le code + l’envoyer ». Le code est créé et l’e-mail part directement au client ; tu reçois une copie. Au premier envoi FormSubmit, confirme une fois l’adresse depuis ta boîte. Le signalement du client ne confirme jamais le paiement.</span></div>
+      <div class="alert alert-info"><span>ℹ️</span><span><strong>À savoir :</strong> vérifie d’abord le paiement dans PayPal. L’e-mail automatique dépend de FormSubmit, activé pour <strong>groupe.gbemadoyomin@gmail.com</strong> (clique sur son e-mail « Activate Form »). Après confirmation d’envoi, le client et les adresses en copie reçoivent le code. Les notifications du bouton ci-dessous concernent seulement cet appareil quand l’admin est ouvert ; elles ne remplacent pas l’e-mail.</span></div>
       <div id="paypalActionFeedback" role="status" aria-live="polite" style="min-height:20px;margin:8px 0;color:var(--or-clair);font-size:.82rem;"></div>
       <div class="items-list" id="demandesPaypalList"><div class="empty-state">Chargement…</div></div>
     </div>
@@ -2291,7 +2291,7 @@ async function envoyerEmailFormSubmitPaypal({ sujet, emailClient, message, copie
     });
     raw = await response.text();
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('FormSubmit ne répond pas après 20 secondes. Le code reste dans l’admin ; vérifie l’activation du formulaire et réessaie.');
+    if (error.name === 'AbortError') throw new Error('Aucune confirmation de FormSubmit après 20 secondes : l’e-mail n’est pas confirmé comme envoyé. Le code reste dans l’admin. Vérifie la connexion et que FormSubmit a bien été activé pour groupe.gbemadoyomin@gmail.com avant de réessayer.');
     throw new Error('Connexion à FormSubmit impossible : ' + (error.message || 'vérifie la connexion Internet.'));
   } finally { clearTimeout(timeoutId); }
   let result = {};
@@ -2333,7 +2333,7 @@ if (btnPaypalNotifications) {
   refreshPaypalNotificationButton();
   btnPaypalNotifications.addEventListener('click', async () => {
     if (!('Notification' in window)) {
-      toast('warning', 'Notifications indisponibles', 'Ce navigateur ne prend pas en charge les notifications. Garde l’admin ouvert pour voir les alertes en direct.');
+      toast('warning', 'Notifications de cet appareil indisponibles', 'Ce navigateur ou ce contexte bloque les notifications. Cela n’empêche pas les e-mails. Garde l’admin ouvert pour voir les nouvelles demandes dans la liste.');
       return;
     }
     try {
