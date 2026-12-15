@@ -1920,7 +1920,9 @@ document.addEventListener('DOMContentLoaded', function() {
           .catch(error => { console.warn('Alerte e-mail FormSubmit:', error); if (statutDemande.textContent.startsWith('Demande enregistrée.')) statutDemande.textContent = 'Demande enregistrée. L’e-mail n’est pas confirmé : envoie le message WhatsApp au vendeur, puis ouvre PayPal.'; });
       } catch (err) {
         console.error('Demande PayPal non enregistrée:', err);
-        document.getElementById('paypal-demande-statut').textContent = 'Impossible d’enregistrer la demande. Réessaie ou contacte le vendeur.';
+        document.getElementById('paypal-demande-statut').textContent = err && err.code === 'permission-denied'
+          ? 'Demande non enregistrée : les règles Firestore refusent le champ WhatsApp. Réessaie après la mise à jour des règles du site.'
+          : 'Impossible d’enregistrer la demande. Réessaie ou contacte le vendeur.';
       } finally { btn.disabled = false; btn.textContent = 'Enregistrer ma demande'; }
     });
     document.getElementById('paypal-demande-signaler').addEventListener('click', async function() {
