@@ -1758,6 +1758,36 @@ document.addEventListener('DOMContentLoaded', function() {
     let paypalProduct = null, paypalRequestRef = null;
     const EMAIL_VENDEUR = 'groupe.gbemadoyomin@gmail.com';
     const EMAIL_CONTACT = 'cabinetgbemadoyomin@gmail.com';
+    function envoyerFormSubmitSansQuitter(destinataire, champs, delai = 30000) {
+      const nomFrame = 'formsubmit_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+      const iframe = document.createElement('iframe');
+      iframe.name = nomFrame; iframe.title = 'Envoi du formulaire e-mail'; iframe.style.display = 'none'; iframe.src = 'about:blank';
+      const initialisation = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Le formulaire e-mail ne démarre pas.')), 3000);
+        iframe.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
+        document.body.appendChild(iframe);
+      });
+      return initialisation.then(() => new Promise((resolve, reject) => {
+        const form = document.createElement('form');
+        form.method = 'POST'; form.action = 'https://formsubmit.co/' + destinataire; form.target = nomFrame; form.style.display = 'none';
+        Object.entries(champs).forEach(([name, value]) => {
+          const input = document.createElement('input');
+          input.type = 'hidden'; input.name = name; input.value = String(value == null ? '' : value);
+          form.appendChild(input);
+        });
+        document.body.appendChild(form);
+        let termine = false;
+        const nettoyer = () => { clearTimeout(timer); iframe.removeEventListener('load', onResponse); form.remove(); setTimeout(() => iframe.remove(), 1000); };
+        const onResponse = () => { if (termine) return; termine = true; nettoyer(); resolve({ submitted: true }); };
+        iframe.addEventListener('load', onResponse, { once: true });
+        const timer = setTimeout(() => {
+          if (termine) return; termine = true; nettoyer();
+          reject(new Error('FormSubmit ne termine pas le formulaire. La demande reste enregistrée dans le site.'));
+        }, delai);
+        try { HTMLFormElement.prototype.submit.call(form); }
+        catch (error) { termine = true; nettoyer(); reject(new Error('Impossible de transmettre le formulaire à FormSubmit : ' + (error.message || error))); }
+      }), error => { iframe.remove(); throw error; });
+    }
     async function envoyerAlertePaypalVendeurs(sujet, nom, email, titre, montantXof, montantEur, statut) {
       const fields = {
         _subject: sujet,
@@ -1772,29 +1802,7 @@ document.addEventListener('DOMContentLoaded', function() {
         message: 'Vérifie cette demande dans PayPal. La déclaration du client ne prouve pas la réception du paiement. Ouvre admin.html > Accès payant.',
         _url: window.location.href
       };
-      // FormSubmit's documented endpoint uses the e-mail address literally in the path.
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 20000);
-      let response, raw;
-      try {
-        response = await fetch('https://formsubmit.co/ajax/' + EMAIL_VENDEUR, {
-          method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(fields), signal: controller.signal
-        });
-        raw = await response.text();
-      } catch (error) {
-        if (error.name === 'AbortError') throw new Error('Le service e-mail ne répond pas après 20 secondes. La demande reste enregistrée dans le site.');
-        throw new Error('Connexion au service e-mail impossible : ' + (error.message || 'vérifie la connexion Internet.'));
-      } finally { clearTimeout(timeoutId); }
-      let result = {};
-      try { result = JSON.parse(raw); } catch (_) {}
-      const responseMessage = String(result.message || raw || '');
-      if (/needs?\s+activation|activate\s+form|activation\s+link/i.test(responseMessage)) {
-        const activationError = new Error('Le vendeur doit activer une fois FormSubmit depuis l’e-mail envoyé à sa boîte. La demande, elle, est bien enregistrée.');
-        activationError.formActivationRequired = true;
-        throw activationError;
-      }
-      if (!response.ok || !(result.success === true || result.success === 'true')) throw new Error(result.message || raw.slice(0, 240) || 'FormSubmit HTTP ' + response.status);
-      return result;
+      return envoyerFormSubmitSansQuitter(EMAIL_VENDEUR, fields);
     }
     function preparerWhatsAppDemande() {
       const lien = document.getElementById('paypal-demande-whatsapp');
@@ -1880,7 +1888,7 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('paypal-demande-signaler').style.display = 'block';
         preparerWhatsAppDemande();
         document.getElementById('paypal-demande-statut').textContent = emailAlerteOk
-          ? 'Demande enregistrée et alerte envoyée au vendeur. Tu peux ouvrir PayPal.'
+          ? 'Demande enregistrée et formulaire transmis au service e-mail. Le vendeur doit vérifier sa boîte ; tu peux ouvrir PayPal.'
           : (activationFormulaireRequise
               ? 'Demande enregistrée. Le vendeur doit activer une fois les alertes e-mail ; utilise WhatsApp en attendant si nécessaire.'
               : 'Demande enregistrée dans le site. L’alerte e-mail n’a pas été confirmée ; utilise WhatsApp si nécessaire, puis ouvre PayPal.');
@@ -1904,7 +1912,7 @@ document.addEventListener('DOMContentLoaded', function() {
         } catch (emailErr) { activationFormulaireRequise = !!emailErr.formActivationRequired; console.warn('Alerte e-mail FormSubmit:', emailErr); }
         localStorage.setItem('gg_paypal_signale_' + paypalProduct.slug + '_' + email, '1');
         document.getElementById('paypal-demande-statut').textContent = emailAlerteOk
-          ? 'Signalement enregistré et e-mail envoyé au vendeur. Il doit vérifier PayPal avant d’envoyer le code.'
+          ? 'Signalement enregistré et formulaire transmis au service e-mail. Le vendeur doit vérifier PayPal avant d’envoyer le code.'
           : (activationFormulaireRequise
               ? 'Signalement enregistré. Le vendeur doit activer une fois les alertes e-mail ; préviens-le sur WhatsApp en attendant si besoin.'
               : 'Signalement enregistré dans le site. L’e-mail n’a pas été confirmé ; utilise WhatsApp pour le prévenir.');
