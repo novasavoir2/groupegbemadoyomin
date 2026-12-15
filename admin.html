@@ -1184,6 +1184,7 @@ h1, h2, h3 { font-family: var(--font-titres); font-weight: 700; color: var(--bla
       <button type="button" class="btn btn-outline btn-sm" id="btnPaypalNotifications" style="margin:0 0 12px;">🔔 Activer les notifications sur cet appareil</button>
       <div class="hint" style="margin-bottom:12px;">Laisse cette page ouverte dans le navigateur pour recevoir les nouvelles demandes en direct.</div>
       <div class="alert alert-info"><span>ℹ️</span><span><strong>Simple :</strong> vérifie d’abord l’argent dans PayPal, puis clique sur « Paiement reçu : créer le code + l’envoyer ». Le code est créé et l’e-mail part directement au client ; tu reçois une copie. Au premier envoi FormSubmit, confirme une fois l’adresse depuis ta boîte. Le signalement du client ne confirme jamais le paiement.</span></div>
+      <div id="paypalActionFeedback" role="status" aria-live="polite" style="min-height:20px;margin:8px 0;color:var(--or-clair);font-size:.82rem;"></div>
       <div class="items-list" id="demandesPaypalList"><div class="empty-state">Chargement…</div></div>
     </div>
 
@@ -2266,6 +2267,12 @@ function escapeDemandePaypal(value) {
 }
 const EMAIL_VENDEUR_PAYPAL = 'groupe.gbemadoyomin@gmail.com';
 const EMAIL_COPIE_PAYPAL = 'cabinetgbemadoyomin@gmail.com';
+function afficherEtatActionPaypal(message, erreur) {
+  const element = document.getElementById('paypalActionFeedback');
+  if (!element) return;
+  element.textContent = message || '';
+  element.style.color = erreur ? '#ff8888' : 'var(--or-clair)';
+}
 async function envoyerEmailFormSubmitPaypal({ sujet, emailClient, message, copies }) {
   const fields = new URLSearchParams();
   fields.set('_subject', sujet);
@@ -2429,13 +2436,19 @@ async function envoyerCodePaypalAuClient(requestId, demandeConnue, codeConnu) {
     'Votre paiement pour « ' + (demande.titre || 'votre livre') + ' » a été vérifié. Voici votre code d’accès : ' + code + '\n\n' +
     'Ouvrez ce lien, puis connectez-vous ou créez votre compte avec l’adresse e-mail utilisée pour l’achat :\n' + libraryUrl + '\n\n' +
     'Le code sera déjà renseigné dans la bibliothèque.';
-  await envoyerEmailFormSubmitPaypal({
-    sujet: 'Votre code d’accès — ' + (demande.titre || 'livre PDF'),
-    emailClient: String(demande.email).trim(),
-    copies: [String(demande.email).trim()],
-    message
-  });
+  try {
+    await envoyerEmailFormSubmitPaypal({
+      sujet: 'Votre code d’accès — ' + (demande.titre || 'livre PDF'),
+      emailClient: String(demande.email).trim(),
+      copies: [String(demande.email).trim()],
+      message
+    });
+  } catch (error) {
+    error.codeAlreadyCreated = true;
+    throw error;
+  }
   await db.collection('demandes_paypal').doc(requestId).update({ statut: 'code_envoye', dateEnvoiCode: firebase.firestore.FieldValue.serverTimestamp() });
+  afficherEtatActionPaypal('E-mail envoyé au client, avec copie aux deux adresses du vendeur.');
   toast('success', 'Code envoyé par e-mail', 'Le client et les deux adresses du vendeur reçoivent une copie.');
 }
 
@@ -2444,9 +2457,15 @@ document.getElementById('demandesPaypalList').addEventListener('click', async e 
   try {
     if (complete) {
       if (!confirm('As-tu vérifié dans PayPal que le montant exact a bien été reçu ? Cette action va créer le code et l’envoyer au client par e-mail.')) return;
+      complete.disabled = true;
+      complete.textContent = 'Création du code et envoi…';
+      afficherEtatActionPaypal('Création du code puis envoi de l’e-mail en cours…');
       await creerCodePaypalEtPreparerEmail(complete.dataset.paypalComplete);
     } else if (sendCode) {
       const requestId = sendCode.dataset.paypalSendCode;
+      sendCode.disabled = true;
+      sendCode.textContent = 'Envoi de l’e-mail…';
+      afficherEtatActionPaypal('Envoi du code au client en cours…');
       await envoyerCodePaypalAuClient(requestId);
     } else if (prepare) {
       const doc = await db.collection('demandes_paypal').doc(prepare.dataset.paypalPrepare).get(); if (!doc.exists) return;
@@ -2464,7 +2483,12 @@ document.getElementById('demandesPaypalList').addEventListener('click', async e 
       await db.collection('demandes_paypal').doc(sent.dataset.paypalSent).update({ statut: 'code_envoye', dateEnvoiCode: firebase.firestore.FieldValue.serverTimestamp() });
       toast('success', 'Demande clôturée', 'Le code est marqué comme envoyé.'); loadDemandesPaypal();
     }
-  } catch (err) { toast('error', 'Action impossible', err.message); }
+  } catch (err) {
+    const message = err.message || 'Le service e-mail n’a pas confirmé l’envoi.';
+    const titre = err.codeAlreadyCreated ? 'Code créé, e-mail non envoyé' : 'Action impossible';
+    afficherEtatActionPaypal((err.codeAlreadyCreated ? 'Le code est conservé dans la liste. ' : '') + message, true);
+    toast('error', titre, message);
+  }
 });
 
 // ============================================================
