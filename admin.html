@@ -2327,14 +2327,20 @@ function signalerDemandePaypal(titre, texte, id) {
 const btnPaypalNotifications = document.getElementById('btnPaypalNotifications');
 if (btnPaypalNotifications) {
   const refreshPaypalNotificationButton = () => {
-    btnPaypalNotifications.textContent = localStorage.getItem(PAYPAL_NOTIFICATIONS_KEY) === '1'
-      ? '✅ Notifications activées sur cet appareil'
-      : '🔔 Activer les notifications sur cet appareil';
+    if (!window.isSecureContext || !('Notification' in window)) {
+      btnPaypalNotifications.textContent = 'ℹ️ Alertes visibles dans l’admin';
+      btnPaypalNotifications.title = 'Les notifications système ne sont pas disponibles dans ce navigateur ou ce contexte.';
+      return;
+    }
+    const active = Notification.permission === 'granted' && localStorage.getItem(PAYPAL_NOTIFICATIONS_KEY) === '1';
+    btnPaypalNotifications.textContent = active ? '✅ Notifications activées sur cet appareil' : '🔔 Activer les notifications sur cet appareil';
+    btnPaypalNotifications.title = 'Activation indépendante pour chaque appareil. L’admin doit rester ouvert pour recevoir les nouvelles demandes.';
   };
   refreshPaypalNotificationButton();
   btnPaypalNotifications.addEventListener('click', async () => {
-    if (!('Notification' in window)) {
-      toast('warning', 'Notifications de cet appareil indisponibles', 'Ce navigateur ou ce contexte bloque les notifications. Cela n’empêche pas les e-mails. Garde l’admin ouvert pour voir les nouvelles demandes dans la liste.');
+    if (!window.isSecureContext || !('Notification' in window)) {
+      toast('info', 'Alertes dans l’admin', 'Les notifications système ne sont pas disponibles ici. Les nouvelles demandes restent visibles dans cette page tant qu’elle est ouverte.');
+      refreshPaypalNotificationButton();
       return;
     }
     try {
@@ -2388,6 +2394,7 @@ function loadDemandesPaypal() {
         actions += '<a class="btn btn-outline btn-sm" href="mailto:' + encodeURIComponent(d.email || '') + '?subject=' + subject + '&body=' + body + '">✉️ E-mail de secours</a>';
         if (d.statut !== 'code_envoye') actions += '<button type="button" class="btn btn-outline btn-sm" data-paypal-sent="' + escapeDemandePaypal(doc.id) + '">Marquer envoyé manuellement</button>';
       }
+      actions += '<button type="button" class="btn btn-outline btn-danger btn-sm" data-paypal-delete="' + escapeDemandePaypal(doc.id) + '" title="Supprimer la demande et son code associé">🗑️ Supprimer</button>';
       row.innerHTML = '<div class="item-info" style="flex:1;min-width:0"><div class="item-title">' + escapeDemandePaypal(d.titre || d.slugLivre || 'Livre PDF') + ' · ' + Number(d.montantXof || 0).toLocaleString('fr-FR') + ' FCFA (' + Number(d.montantEur || 0) + ' €)</div><div class="item-meta">' + escapeDemandePaypal(d.nom || 'Nom non renseigné') + ' · ' + escapeDemandePaypal(d.email || '') + '</div><div class="item-meta">' + escapeDemandePaypal(labels[d.statut] || d.statut || 'Statut inconnu') + (d.dateCreation ? ' · ' + formatTimestamp(d.dateCreation) : '') + (d.codeAcces ? ' · Code : ' + escapeDemandePaypal(d.codeAcces) : '') + '</div></div><div class="item-actions">' + actions + '</div>';
       list.appendChild(row);
     });
@@ -2463,12 +2470,12 @@ async function envoyerCodePaypalAuClient(requestId, demandeConnue, codeConnu) {
     throw error;
   }
   await db.collection('demandes_paypal').doc(requestId).update({ statut: 'code_envoye', dateEnvoiCode: firebase.firestore.FieldValue.serverTimestamp() });
-  afficherEtatActionPaypal('E-mail envoyé au client, avec copie aux deux adresses du vendeur.');
-  toast('success', 'Code envoyé par e-mail', 'Le client et les deux adresses du vendeur reçoivent une copie.');
+  afficherEtatActionPaypal('FormSubmit a accepté la demande d’envoi. Vérifie la réception dans les boîtes du client et du vendeur, y compris les courriers indésirables.');
+  toast('success', 'Demande d’e-mail transmise', 'Le service a accepté la demande. Vérifie les boîtes de réception et les courriers indésirables.');
 }
 
 document.getElementById('demandesPaypalList').addEventListener('click', async e => {
-  const complete = e.target.closest('[data-paypal-complete]'), sendCode = e.target.closest('[data-paypal-send-code]'), prepare = e.target.closest('[data-paypal-prepare]'), sent = e.target.closest('[data-paypal-sent]');
+  const complete = e.target.closest('[data-paypal-complete]'), sendCode = e.target.closest('[data-paypal-send-code]'), prepare = e.target.closest('[data-paypal-prepare]'), sent = e.target.closest('[data-paypal-sent]'), remove = e.target.closest('[data-paypal-delete]');
   const actionButton = complete || sendCode;
   const originalButtonText = actionButton ? actionButton.textContent : '';
   try {
@@ -2499,6 +2506,22 @@ document.getElementById('demandesPaypalList').addEventListener('click', async e 
     } else if (sent) {
       await db.collection('demandes_paypal').doc(sent.dataset.paypalSent).update({ statut: 'code_envoye', dateEnvoiCode: firebase.firestore.FieldValue.serverTimestamp() });
       toast('success', 'Demande clôturée', 'Le code est marqué comme envoyé.'); loadDemandesPaypal();
+    } else if (remove) {
+      const requestId = remove.dataset.paypalDelete;
+      const requestRef = db.collection('demandes_paypal').doc(requestId);
+      const requestSnap = await requestRef.get();
+      if (!requestSnap.exists) throw new Error('Cette demande a déjà été supprimée.');
+      const data = requestSnap.data() || {};
+      const confirmation = data.codeAcces
+        ? 'Supprimer cette demande PayPal ET le code d’accès associé « ' + data.codeAcces + ' » ? Cette action est définitive.'
+        : 'Supprimer définitivement cette demande PayPal ?';
+      if (!confirm(confirmation)) return;
+      const batch = db.batch();
+      if (data.codeAcces) batch.delete(db.collection('acces').doc(String(data.codeAcces)));
+      batch.delete(requestRef);
+      await batch.commit();
+      afficherEtatActionPaypal('Demande PayPal et code associé supprimés.');
+      toast('success', 'Éléments supprimés', data.codeAcces ? 'La demande et son code ont été supprimés.' : 'La demande PayPal a été supprimée.');
     }
   } catch (err) {
     const message = err.message || 'Le service e-mail n’a pas confirmé l’envoi.';
