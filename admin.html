@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
+<style>
+@keyframes ggWhatsappPulse { 0%,100% { box-shadow:0 6px 18px rgba(37,211,102,.20); transform:translateY(0); } 50% { box-shadow:0 9px 26px rgba(37,211,102,.42); transform:translateY(-1px); } }
+.gg-whatsapp-recommande { animation:ggWhatsappPulse 2.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .gg-whatsapp-recommande { animation:none; } }
+</style>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Administration — Groupe Gbêmadoyomin</title>
@@ -2432,20 +2437,20 @@ function loadDemandesPaypal() {
   const labels = { demande_creee: 'Demande créée — paiement non confirmé', paiement_signale: 'Client dit avoir payé — à vérifier', paiement_verifie: 'Paiement vérifié', code_genere: 'Code généré', code_envoye: 'Formulaire e-mail transmis — réception à confirmer' };
       const row = document.createElement('div'); row.className = 'item-row';
       let actions = '';
-      if (!d.codeAcces) actions += '<button type="button" class="btn btn-or btn-sm" data-paypal-complete="' + escapeDemandePaypal(doc.id) + '">✅ Paiement reçu : créer le code + l’e-mail</button>';
+      if (!d.codeAcces) actions += '<button type="button" class="btn btn-or btn-sm" data-paypal-complete="' + escapeDemandePaypal(doc.id) + '">✅ Paiement reçu : créer le code</button>';
       if (d.codeAcces) {
         const subject = encodeURIComponent('Votre code d’accès — ' + (d.titre || 'livre PDF'));
         const libraryLink = new URL('mes-livres.html', window.location.href);
         libraryLink.searchParams.set('code', d.codeAcces);
         if (d.email) libraryLink.searchParams.set('email', d.email);
         const libraryUrl = libraryLink.href;
-        const bodyText = 'Bonjour' + (d.nom ? ' ' + d.nom : '') + ',\n\nVotre paiement pour « ' + (d.titre || 'votre livre') + ' » a été vérifié. Voici votre code : ' + d.codeAcces + '\n\nOuvrez Ma Bibliothèque :\n' + libraryUrl + '\n\nPremière connexion : saisis cette adresse e-mail et ce code. Le code sert de mot de passe et débloque le livre. Si tu as déjà un compte, connecte-toi avec ton ancien mot de passe, puis saisis le nouveau code ; il deviendra ton mot de passe pour la prochaine connexion.';
+        const bodyText = 'Bonjour' + (d.nom ? ' ' + d.nom : '') + ',\n\nVotre paiement pour « ' + (d.titre || 'votre livre') + ' » a été vérifié. Votre code d’accès personnel est : ' + d.codeAcces + '\n\nPour ouvrir votre livre : allez sur le site puis appuyez sur « Ma Bibliothèque » (ou utilisez ce lien) :\n' + libraryUrl + '\n\nPremière connexion : utilisez l’adresse e-mail de votre achat (' + (d.email || '') + ') et ce code comme mot de passe. Si vous avez déjà un compte, connectez-vous d’abord avec votre ancien mot de passe puis appliquez le code reçu selon les indications de la page.\n\n🔒 Ne partagez jamais ce code : il donne accès à votre achat. Le vendeur ne vous demandera pas de le communiquer à une autre personne.';
         const body = encodeURIComponent(bodyText);
-        actions += '<button type="button" class="btn btn-or btn-sm" data-paypal-send-code="' + escapeDemandePaypal(doc.id) + '">' + (d.statut === 'code_envoye' ? '🔁 Renvoyer le code' : '📧 Envoyer le code au client') + '</button>';
-        actions += '<a class="btn btn-outline btn-sm" href="mailto:' + encodeURIComponent(d.email || '') + '?subject=' + subject + '&body=' + body + '">✉️ E-mail de secours</a>';
         const whatsappClient = String(d.whatsapp || '').replace(/\D/g, '');
-        if (whatsappClient.length >= 8) actions += '<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/' + whatsappClient + '?text=' + encodeURIComponent(bodyText) + '">📱 WhatsApp acheteur</a>';
-        else actions += '<span class="item-meta" title="Le client n’a pas communiqué de numéro WhatsApp">WhatsApp non renseigné</span>';
+        if (whatsappClient.length >= 8) actions += '<a class="btn btn-sm gg-whatsapp-recommande" style="display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#25d366,#128c4a);color:#fff;font-weight:800;padding:11px 16px;border-radius:6px;box-shadow:0 5px 16px rgba(37,211,102,.22)" target="_blank" rel="noopener" href="https://wa.me/' + whatsappClient + '?text=' + encodeURIComponent(bodyText) + '">🟢 WhatsApp recommandé — envoyer le code</a>';
+        else actions += '<span class="item-meta" title="Le client n’a pas communiqué de numéro WhatsApp">WhatsApp recommandé : numéro non renseigné</span>';
+        actions += '<button type="button" class="btn btn-outline btn-sm" data-paypal-send-code="' + escapeDemandePaypal(doc.id) + '">' + (d.statut === 'code_envoye' ? '🔁 Réessayer l’e-mail secondaire' : '✉️ E-mail secondaire (FormSubmit)') + '</button>';
+        actions += '<a class="btn btn-outline btn-sm" href="mailto:' + encodeURIComponent(d.email || '') + '?subject=' + subject + '&body=' + body + '">Ouvrir mon application e-mail</a>';
         if (d.statut !== 'code_envoye') actions += '<button type="button" class="btn btn-outline btn-sm" data-paypal-sent="' + escapeDemandePaypal(doc.id) + '">Marquer envoyé manuellement</button>';
       }
       actions += '<button type="button" class="btn btn-outline btn-danger btn-sm" data-paypal-delete="' + escapeDemandePaypal(doc.id) + '" title="Supprimer la demande et son code associé">🗑️ Supprimer</button>';
@@ -2501,7 +2506,8 @@ async function creerCodePaypalEtPreparerEmail(requestId) {
     });
   });
 
-  await envoyerCodePaypalAuClient(requestId, demande, codeFinal);
+  afficherEtatActionPaypal('Code créé et actif. Envoie-le au numéro WhatsApp indiqué avec le bouton vert recommandé ; l’e-mail FormSubmit reste facultatif.');
+  toast('success', '🎉 Code prêt à transmettre', 'Le code est actif. Utilise le bouton WhatsApp vert recommandé pour ouvrir le message prérempli, puis appuie sur Envoyer dans WhatsApp.');
 }
 
 async function envoyerCodePaypalAuClient(requestId, demandeConnue, codeConnu) {
@@ -2525,30 +2531,37 @@ async function envoyerCodePaypalAuClient(requestId, demandeConnue, codeConnu) {
       message
     });
   } catch (error) {
-    error.codeAlreadyCreated = true;
-    throw error;
+    afficherEtatActionPaypal('Le code reste actif. FormSubmit n’a pas confirmé le formulaire ; utilise le bouton WhatsApp vert recommandé.', false);
+    toast('info', 'Code conservé — e-mail facultatif', 'FormSubmit n’a pas confirmé. Le code reste actif : transmets-le avec WhatsApp recommandé ou ouvre ton application e-mail.');
+    return false;
   }
-  await db.collection('demandes_paypal').doc(requestId).update({ statut: 'code_envoye', dateEnvoiCode: firebase.firestore.FieldValue.serverTimestamp() });
-  afficherEtatActionPaypal('Le formulaire a été transmis à FormSubmit. Vérifie la réception dans les boîtes du client et du vendeur, y compris les courriers indésirables.');
-  toast('success', 'Formulaire transmis', 'FormSubmit a reçu le formulaire. Vérifie les boîtes de réception et les courriers indésirables.');
+  afficherEtatActionPaypal('Formulaire e-mail transmis à FormSubmit ; la réception dans les boîtes du vendeur et du client n’est pas garantie. Le code reste actif.');
+  toast('success', '✅ Formulaire transmis', 'FormSubmit a reçu la transmission du formulaire. La réception finale n’est pas garantie ; le code reste actif et WhatsApp est disponible.');
+  return true;
 }
 
 document.getElementById('demandesPaypalList').addEventListener('click', async e => {
+  const whatsappLink = e.target.closest('a[href^="https://wa.me/"]');
+  if (whatsappLink) {
+    afficherEtatActionPaypal('WhatsApp est ouvert avec le code et les consignes préremplis. Appuie sur « Envoyer » dans WhatsApp pour transmettre le message.');
+    toast('info', '✨ Message WhatsApp prêt', 'Vérifie le destinataire puis appuie sur Envoyer dans WhatsApp. Le code reste actif dans l’administration.');
+    return;
+  }
   const complete = e.target.closest('[data-paypal-complete]'), sendCode = e.target.closest('[data-paypal-send-code]'), prepare = e.target.closest('[data-paypal-prepare]'), sent = e.target.closest('[data-paypal-sent]'), remove = e.target.closest('[data-paypal-delete]');
   const actionButton = complete || sendCode;
   const originalButtonText = actionButton ? actionButton.textContent : '';
   try {
     if (complete) {
-      if (!confirm('As-tu vérifié dans PayPal que le montant exact a bien été reçu ? Cette action va créer le code et l’envoyer au client par e-mail.')) return;
+      if (!confirm('As-tu vérifié dans PayPal que le montant exact a bien été reçu ? Cette action crée et active le code. Tu pourras ensuite le transmettre avec WhatsApp recommandé ou tenter l’e-mail secondaire.')) return;
       complete.disabled = true;
-      complete.textContent = 'Création du code et envoi…';
-      afficherEtatActionPaypal('Création du code puis envoi de l’e-mail en cours…');
+      complete.textContent = '✨ Création du code…';
+      afficherEtatActionPaypal('Création du code d’accès en cours…');
       await creerCodePaypalEtPreparerEmail(complete.dataset.paypalComplete);
     } else if (sendCode) {
       const requestId = sendCode.dataset.paypalSendCode;
       sendCode.disabled = true;
-      sendCode.textContent = 'Envoi de l’e-mail…';
-      afficherEtatActionPaypal('Envoi du code au client en cours…');
+      sendCode.textContent = 'Tentative e-mail…';
+      afficherEtatActionPaypal('Tentative secondaire FormSubmit en cours. Le code reste actif et WhatsApp demeure disponible.');
       await envoyerCodePaypalAuClient(requestId);
     } else if (prepare) {
       const doc = await db.collection('demandes_paypal').doc(prepare.dataset.paypalPrepare).get(); if (!doc.exists) return;
