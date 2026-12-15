@@ -2111,6 +2111,11 @@ const loginWrap = document.getElementById('loginWrap');
 const dashboard = document.getElementById('dashboard');
 const adminUser = document.getElementById('adminUser');
 const userEmailDisplay = document.getElementById('userEmailDisplay');
+// Correspond à l'adresse actuellement utilisée par l'administrateur autorisé.
+// Toute autre adresse Firebase est refusée, même si elle peut se connecter au projet.
+const ADMIN_EMAILS = new Set(['clavier12541@gmail.com', 'admingg@gmail.com']);
+const isAllowedAdmin = user => !!user && ADMIN_EMAILS.has(String(user.email || '').trim().toLowerCase());
+let unauthorizedLoginNoticeShown = false;
 
 document.getElementById('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -2120,7 +2125,14 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
   if (!email || !password) { toast('warning', 'Champs manquants', 'Remplissez tous les champs.'); return; }
   setLoading(btn, true, 'Connexion…');
   try {
-    await auth.signInWithEmailAndPassword(email, password);
+    const credential = await auth.signInWithEmailAndPassword(email, password);
+    if (!isAllowedAdmin(credential.user)) {
+      if (!unauthorizedLoginNoticeShown) toast('error', 'Accès refusé', 'Ce compte Firebase n’est pas autorisé à administrer le site.');
+      unauthorizedLoginNoticeShown = true;
+      await auth.signOut();
+      return;
+    }
+    unauthorizedLoginNoticeShown = false;
     toast('success', 'Connexion réussie', 'Bienvenue !');
   } catch (err) {
     toast('error', 'Connexion échouée', err.message);
@@ -2136,6 +2148,16 @@ document.getElementById('btnLogout').addEventListener('click', async () => {
 
 auth.onAuthStateChanged(async (user) => {
   if (user) {
+    if (!isAllowedAdmin(user)) {
+      loginWrap.style.display = 'flex';
+      dashboard.style.display = 'none';
+      adminUser.style.display = 'none';
+      if (!unauthorizedLoginNoticeShown) toast('error', 'Accès refusé', 'Ce compte Firebase n’est pas autorisé à administrer le site.');
+      unauthorizedLoginNoticeShown = true;
+      await auth.signOut();
+      return;
+    }
+    unauthorizedLoginNoticeShown = false;
     loginWrap.style.display = 'none';
     dashboard.style.display = 'block';
     adminUser.style.display = 'flex';
