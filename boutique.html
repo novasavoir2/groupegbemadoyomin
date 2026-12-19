@@ -1539,8 +1539,9 @@ section { padding-block: var(--espace-xl); }
                       </button>`;
 
               // Demande PayPal avec validation manuelle par l'administrateur
-              const prixEuros = Math.ceil(p.prixPDF / 655);
-              html += `<button type="button" class="btn-paypal-manuel" data-slug="${escapeHtml(p.slug)}" data-titre="${escapeHtml(p.titre || '')}" data-prix-xof="${Number(p.prixPDF)}" data-prix-eur="${prixEuros}" style="display:block;width:100%;text-align:center;background:#0070ba;color:white;border:none;padding:10px;border-radius:3px;font-weight:700;font-size:.8rem;cursor:pointer;margin-top:8px;">💳 Demander le paiement PayPal (${prixEuros}€)</button>`;
+              // Supplément fixe de 2 € uniquement pour le paiement PayPal.
+              const prixEuros = Math.ceil(p.prixPDF / 655) + 2;
+              html += `<button type="button" class="btn-paypal-manuel" data-slug="${escapeHtml(p.slug)}" data-titre="${escapeHtml(p.titre || '')}" data-prix-xof="${Number(p.prixPDF)}" data-prix-eur="${prixEuros}" style="display:block;width:100%;text-align:center;background:#0070ba;color:white;border:none;padding:10px;border-radius:3px;font-weight:700;font-size:.8rem;cursor:pointer;margin-top:8px;">💳 Payer par PayPal (${prixEuros} € · supplément de 2 € inclus)</button>`;
           }
       }
 
@@ -1762,6 +1763,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const db = firebase.firestore();
     const paypalModal = document.getElementById('paypal-demande-modal');
     let paypalProduct = null, paypalRequestRef = null;
+    // Les demandes créées avant le supplément ne doivent pas réutiliser l’ancien montant.
+    const cleDemandePaypal = (slug, email, montant) => 'gg_paypal_demande_' + slug + '_' + email + '_eur_' + montant;
+    const cleSignalementPaypal = (slug, email, montant) => 'gg_paypal_signale_' + slug + '_' + email + '_eur_' + montant;
     const EMAIL_VENDEUR = 'groupe.gbemadoyomin@gmail.com';
     const EMAIL_CONTACT = 'cabinetgbemadoyomin@gmail.com';
     function envoyerFormSubmitSansQuitter(destinataire, champs, delai = 30000) {
@@ -1836,7 +1840,7 @@ document.addEventListener('DOMContentLoaded', function() {
       if (!button) return;
       paypalProduct = { slug: button.dataset.slug, titre: button.dataset.titre, prixXof: Number(button.dataset.prixXof), prixEur: Number(button.dataset.prixEur) };
       paypalRequestRef = null;
-      document.getElementById('paypal-demande-produit').textContent = paypalProduct.titre + ' — ' + paypalProduct.prixXof.toLocaleString('fr-FR') + ' FCFA (lien PayPal : ' + paypalProduct.prixEur + ' EUR).';
+      document.getElementById('paypal-demande-produit').textContent = paypalProduct.titre + ' — prix du PDF : ' + paypalProduct.prixXof.toLocaleString('fr-FR') + ' FCFA. PayPal : ' + paypalProduct.prixEur + ' € (supplément de 2 € inclus).';
       const emailField = document.getElementById('paypal-demande-email');
       emailField.value = (auth.currentUser && auth.currentUser.email) || localStorage.getItem('gg_paypal_email_' + paypalProduct.slug) || '';
       document.getElementById('paypal-demande-nom').value = localStorage.getItem('gg_paypal_nom_' + paypalProduct.slug) || '';
@@ -1847,14 +1851,14 @@ document.addEventListener('DOMContentLoaded', function() {
       document.getElementById('paypal-demande-signaler').style.display = 'none';
       document.getElementById('paypal-demande-whatsapp').style.display = 'none';
       document.getElementById('paypal-demande-creer').style.display = 'block';
-      const savedId = emailField.value ? localStorage.getItem('gg_paypal_demande_' + paypalProduct.slug + '_' + emailField.value.trim().toLowerCase()) : '';
+      const savedId = emailField.value ? localStorage.getItem(cleDemandePaypal(paypalProduct.slug, emailField.value.trim().toLowerCase(), paypalProduct.prixEur)) : '';
       if (savedId) {
         paypalRequestRef = db.collection('demandes_paypal').doc(savedId);
         document.getElementById('paypal-demande-info').textContent = 'Une demande existe déjà pour ce livre et cette adresse. Tu peux rouvrir PayPal ou signaler le paiement effectué.';
         document.getElementById('paypal-demande-payer').href = 'https://www.paypal.me/RAGBEHOUNTONDJI/' + paypalProduct.prixEur + 'EUR';
         document.getElementById('paypal-demande-payer').style.display = 'block';
         document.getElementById('paypal-demande-signaler').style.display = 'block';
-        const paiementDejaSignale = !!localStorage.getItem('gg_paypal_signale_' + paypalProduct.slug + '_' + emailField.value.trim().toLowerCase());
+        const paiementDejaSignale = !!localStorage.getItem(cleSignalementPaypal(paypalProduct.slug, emailField.value.trim().toLowerCase(), paypalProduct.prixEur));
         preparerWhatsAppDemande(paiementDejaSignale);
         document.getElementById('paypal-demande-creer').style.display = 'none';
         if (paiementDejaSignale) {
@@ -1881,19 +1885,19 @@ document.addEventListener('DOMContentLoaded', function() {
       localStorage.setItem('gg_paypal_email_' + paypalProduct.slug, email);
       localStorage.setItem('gg_paypal_nom_' + paypalProduct.slug, nom);
       localStorage.setItem('gg_paypal_whatsapp_' + paypalProduct.slug, whatsapp);
-      const savedId = localStorage.getItem('gg_paypal_demande_' + paypalProduct.slug + '_' + email);
+      const savedId = localStorage.getItem(cleDemandePaypal(paypalProduct.slug, email, paypalProduct.prixEur));
       if (savedId) {
         paypalRequestRef = db.collection('demandes_paypal').doc(savedId);
         document.getElementById('paypal-demande-payer').href = 'https://www.paypal.me/RAGBEHOUNTONDJI/' + paypalProduct.prixEur + 'EUR';
         document.getElementById('paypal-demande-payer').style.display = 'block';
         document.getElementById('paypal-demande-signaler').style.display = 'block';
-        const paiementDejaSignale = !!localStorage.getItem('gg_paypal_signale_' + paypalProduct.slug + '_' + email);
+        const paiementDejaSignale = !!localStorage.getItem(cleSignalementPaypal(paypalProduct.slug, email, paypalProduct.prixEur));
         preparerWhatsAppDemande(paiementDejaSignale);
         const statutExistant = document.getElementById('paypal-demande-statut');
         statutExistant.textContent = paiementDejaSignale
           ? 'Signalement déjà enregistré. Envoie aussi le message WhatsApp au vendeur pour qu’il vérifie PayPal.'
           : 'Demande déjà enregistrée. Envoie aussi le message WhatsApp au vendeur, puis tu peux ouvrir PayPal.';
-        if (localStorage.getItem('gg_paypal_signale_' + paypalProduct.slug + '_' + email)) {
+        if (localStorage.getItem(cleSignalementPaypal(paypalProduct.slug, email, paypalProduct.prixEur))) {
           document.getElementById('paypal-demande-signaler').style.display = 'none';
         }
         envoyerAlertePaypalVendeurs(
@@ -1917,7 +1921,7 @@ document.addEventListener('DOMContentLoaded', function() {
           montantXof: paypalProduct.prixXof, montantEur: paypalProduct.prixEur,
           statut: 'demande_creee', dateCreation: firebase.firestore.FieldValue.serverTimestamp()
         });
-        localStorage.setItem('gg_paypal_demande_' + paypalProduct.slug + '_' + email, paypalRequestRef.id);
+        localStorage.setItem(cleDemandePaypal(paypalProduct.slug, email, paypalProduct.prixEur), paypalRequestRef.id);
         document.getElementById('paypal-demande-payer').href = 'https://www.paypal.me/RAGBEHOUNTONDJI/' + paypalProduct.prixEur + 'EUR';
         document.getElementById('paypal-demande-payer').style.display = 'block';
         document.getElementById('paypal-demande-signaler').style.display = 'block';
@@ -1944,7 +1948,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const email = document.getElementById('paypal-demande-email').value.trim().toLowerCase();
         const nom = document.getElementById('paypal-demande-nom').value.trim();
         const whatsapp = document.getElementById('paypal-demande-telephone').value.trim();
-        localStorage.setItem('gg_paypal_signale_' + paypalProduct.slug + '_' + email, '1');
+        localStorage.setItem(cleSignalementPaypal(paypalProduct.slug, email, paypalProduct.prixEur), '1');
         preparerWhatsAppDemande(true);
         const statutSignalement = document.getElementById('paypal-demande-statut');
         statutSignalement.textContent = 'Signalement enregistré. Envoie aussi le message WhatsApp au vendeur pour qu’il vérifie PayPal.';
