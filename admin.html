@@ -1668,6 +1668,45 @@ h1, h2, h3 { font-family: var(--font-titres); font-weight: 700; color: var(--bla
        ⭐ AJOUT 3 : TAB STATISTIQUES
        ============================================================ -->
   <div class="tab-pane" id="pane-stats">
+    <div class="card" id="bilanVentesCard" style="margin-bottom:20px;">
+      <div class="card-title">💰 Bilan des livres vendus</div>
+      <div class="card-sub">Ventes PayPal vérifiées dans les demandes du site et ventes ajoutées au journal. Les soldes des comptes sont saisis séparément après consultation des plateformes.</div>
+      <div class="stats-kpis" style="margin-top:14px;">
+        <div class="kpi-card"><span class="kpi-icon">📚</span><span class="kpi-value" id="bilanNombre">—</span><span class="kpi-label">Livres vendus enregistrés</span></div>
+        <div class="kpi-card"><span class="kpi-icon">🅿️</span><span class="kpi-value" id="bilanPaypal">—</span><span class="kpi-label">PayPal · ventes brutes</span></div>
+        <div class="kpi-card"><span class="kpi-icon">💳</span><span class="kpi-value" id="bilanFeda">—</span><span class="kpi-label">FedaPay · ventes brutes</span></div>
+        <div class="kpi-card"><span class="kpi-icon">🏦</span><span class="kpi-value" id="bilanSoldes">—</span><span class="kpi-label">Soldes déclarés PayPal / FedaPay</span></div>
+      </div>
+      <p id="bilanInfo" role="status" style="color:var(--or-clair);font-size:.82rem;margin:12px 0;"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+        <button type="button" class="btn btn-outline btn-sm" id="btnRefreshBilan">🔄 Actualiser le bilan</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btnArchiverPaypal">📥 Archiver les ventes PayPal vérifiées</button>
+      </div>
+      <h3 style="color:var(--or-clair);font-size:1rem;">📚 Ventes par livre et moyen de paiement</h3>
+      <div id="bilanParLivre" class="items-list"><div class="empty-state">Chargement…</div></div>
+      <h3 style="color:var(--or-clair);font-size:1rem;margin-top:20px;">🧾 Journal des ventes</h3>
+      <div id="bilanJournal" class="items-list"><div class="empty-state">Chargement…</div></div>
+      <h3 style="color:var(--or-clair);font-size:1rem;margin-top:20px;">🔎 Anciennes demandes à rapprocher</h3>
+      <p class="hint">Ces demandes ont un code mais aucune date de vérification. Vérifie chaque paiement dans PayPal avant de l’ajouter au bilan.</p>
+      <div id="bilanAnciennes" class="items-list"></div>
+      <form id="formVenteLivre" style="margin-top:20px;">
+        <h3 style="color:var(--or-clair);font-size:1rem;">➕ Ajouter une vente historique vérifiée</h3>
+        <p class="hint">Pour les transactions absentes des demandes PayPal, notamment FedaPay. Utilise la référence de la transaction affichée sur la plateforme pour éviter les doublons.</p>
+        <div class="form-group"><label>Plateforme</label><select id="ventePlateforme"><option value="fedapay">FedaPay (FCFA)</option><option value="paypal">PayPal (EUR)</option></select></div>
+        <div class="form-group"><label>Titre du livre</label><input id="venteTitre" required maxlength="180"></div>
+        <div class="form-group"><label>Référence de transaction</label><input id="venteReference" required maxlength="100"></div>
+        <div class="form-group"><label>Montant payé dans la devise de la plateforme</label><input id="venteMontant" type="number" min="0.01" step="0.01" required></div>
+        <div class="form-group"><label>Date du paiement</label><input id="venteDate" type="date" required></div>
+        <button type="submit" class="btn btn-or btn-sm">Enregistrer la vente vérifiée</button>
+      </form>
+      <form id="formSoldesVentes" style="margin-top:20px;">
+        <h3 style="color:var(--or-clair);font-size:1rem;">🏦 Mettre à jour les soldes disponibles</h3>
+        <p class="hint">Recopie les soldes affichés dans les comptes. Les frais, remboursements et retraits ne sont pas déduits du total brut des ventes.</p>
+        <div class="form-group"><label>Solde PayPal disponible (EUR)</label><input id="soldePaypal" type="number" step="0.01" required></div>
+        <div class="form-group"><label>Solde FedaPay disponible (FCFA)</label><input id="soldeFeda" type="number" step="1" required></div>
+        <button type="submit" class="btn btn-outline btn-sm">Enregistrer les soldes relevés</button>
+      </form>
+    </div>
     <div class="alert alert-tip">
       <span>📊</span>
       <span><strong>Statistiques en temps réel.</strong> Les chiffres se mettent à jour automatiquement. Le compteur de vues exclut la page admin.</span>
@@ -2463,7 +2502,7 @@ function loadDemandesPaypal() {
 
 async function creerCodePaypalEtPreparerEmail(requestId) {
   const demandeRef = db.collection('demandes_paypal').doc(requestId);
-  let demande, codeFinal;
+  let demande, codeFinal, nouveauCode = false;
   await db.runTransaction(async transaction => {
     const demandeSnap = await transaction.get(demandeRef);
     if (!demandeSnap.exists) throw new Error('Cette demande n’existe plus. Actualise la page.');
@@ -2504,7 +2543,12 @@ async function creerCodePaypalEtPreparerEmail(requestId) {
       dateVerification: firebase.firestore.FieldValue.serverTimestamp(),
       dateGenerationCode: firebase.firestore.FieldValue.serverTimestamp()
     });
+    nouveauCode = true;
   });
+
+  if (demande && (nouveauCode || demande.dateVerification)) {
+    archiverVentePaypal(requestId, demande).catch(err => console.warn('Vente PayPal non archivée dans le journal :', err));
+  }
 
   afficherEtatActionPaypal('Code créé et actif. Envoie-le au numéro WhatsApp indiqué avec le bouton vert recommandé ; l’e-mail FormSubmit reste facultatif.');
   toast('success', '🎉 Code prêt à transmettre', 'Le code est actif. Utilise le bouton WhatsApp vert recommandé pour ouvrir le message prérempli, puis appuie sur Envoyer dans WhatsApp.');
@@ -4085,8 +4129,150 @@ async function loadStatsRankings() {
   } catch (err) { console.warn('Rankings boutons:', err); }
 }
 
+// ============================================================
+// BILAN DES VENTES — demandes PayPal vérifiées et journal des ventes
+// ============================================================
+let bilanSourcesPaypal = [], bilanAnciennesPaypal = [], bilanIdsArchives = new Set(), bilanJournalDisponible = false;
+function dateBilan(value) {
+  if (!value) return '';
+  if (typeof value === 'string') return value.slice(0, 10);
+  const date = value.toDate ? value.toDate() : (value instanceof Date ? value : null);
+  if (!date || isNaN(date.getTime())) return '';
+  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+}
+function montantBilan(n, plateforme) {
+  return Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: plateforme === 'paypal' ? 2 : 0 }) + (plateforme === 'paypal' ? ' €' : ' FCFA');
+}
+function venteDepuisDemande(id, d) {
+  return { type: 'vente', plateforme: 'paypal', titre: d.titre || d.slugLivre || 'Livre PDF',
+    reference: id, demandeId: id, montant: Number(d.montantEur),
+    datePaiement: d.dateVerification || firebase.firestore.FieldValue.serverTimestamp(), source: 'demande_verifiee' };
+}
+async function archiverVentePaypal(id, d) {
+  if (!id || !Number.isFinite(Number(d.montantEur)) || Number(d.montantEur) <= 0) return;
+  await db.collection('ventes_livres').doc('paypal_demande_' + id).set(venteDepuisDemande(id, d), { merge: true });
+}
+async function loadBilanVentes() {
+  const info = document.getElementById('bilanInfo');
+  if (!info) return;
+  info.textContent = 'Chargement du bilan…';
+  const results = await Promise.allSettled([db.collection('demandes_paypal').get(), db.collection('ventes_livres').get()]);
+  const demandes = results[0].status === 'fulfilled' ? results[0].value.docs : [];
+  const journal = results[1].status === 'fulfilled' ? results[1].value.docs : [];
+  bilanJournalDisponible = results[1].status === 'fulfilled';
+  bilanIdsArchives = new Set(journal.map(doc => doc.id));
+  bilanSourcesPaypal = demandes.filter(doc => {
+    const d = doc.data();
+    return !!d.dateVerification && Number.isFinite(Number(d.montantEur)) && Number(d.montantEur) > 0;
+  }).map(doc => ({ id: doc.id, data: doc.data() }));
+  bilanAnciennesPaypal = demandes.filter(doc => {
+    const d = doc.data();
+    return d.codeAcces && !d.dateVerification && Number(d.montantEur) > 0 && !bilanIdsArchives.has('paypal_demande_' + doc.id);
+  }).map(doc => ({ id: doc.id, data: doc.data() }));
+  const ventes = new Map();
+  bilanSourcesPaypal.forEach(({ id, data }) => ventes.set('paypal_demande_' + id, {
+    plateforme: 'paypal', titre: data.titre || data.slugLivre || 'Livre PDF', reference: id,
+    montant: Number(data.montantEur), datePaiement: data.dateVerification
+  }));
+  let soldes = null;
+  journal.forEach(doc => {
+    const d = doc.data();
+    if (doc.id === 'soldes' && d.type === 'soldes') { soldes = d; return; }
+    if (d.type !== 'vente' || !['paypal', 'fedapay'].includes(d.plateforme) || !Number.isFinite(Number(d.montant)) || Number(d.montant) <= 0) return;
+    ventes.set(d.demandeId ? 'paypal_demande_' + d.demandeId : doc.id, d);
+  });
+  const lignes = Array.from(ventes.values());
+  const paypal = lignes.filter(v => v.plateforme === 'paypal'), feda = lignes.filter(v => v.plateforme === 'fedapay');
+  const total = list => list.reduce((sum, v) => sum + Number(v.montant), 0);
+  document.getElementById('bilanNombre').textContent = lignes.length.toLocaleString('fr-FR');
+  document.getElementById('bilanPaypal').textContent = paypal.length + ' · ' + montantBilan(total(paypal), 'paypal');
+  document.getElementById('bilanFeda').textContent = bilanJournalDisponible ? feda.length + ' · ' + montantBilan(total(feda), 'fedapay') : 'Journal indisponible';
+  document.getElementById('bilanSoldes').textContent = soldes ? montantBilan(soldes.paypal, 'paypal') + ' / ' + montantBilan(soldes.fedapay, 'fedapay') : 'Non relevés';
+  const anciennes = bilanAnciennesPaypal.length;
+  const messages = ['Une vente correspond à un livre. Les montants sont bruts.'];
+  if (anciennes) messages.push(anciennes + ' ancienne(s) demande(s) avec code sans date de vérification : à rapprocher et saisir si paiement confirmé.');
+  if (results[0].status !== 'fulfilled') messages.push('Historique des demandes PayPal inaccessible.');
+  if (!bilanJournalDisponible) messages.push('Journal des ventes inaccessible : les ventes FedaPay et les soldes ne peuvent pas être chargés.');
+  if (soldes && soldes.dateReleve) messages.push('Soldes relevés le ' + dateBilan(soldes.dateReleve) + '.');
+  info.textContent = messages.join(' ');
+  const groupes = new Map();
+  lignes.forEach(v => {
+    const key = v.plateforme + '\n' + (v.titre || 'Livre PDF');
+    if (!groupes.has(key)) groupes.set(key, { titre: v.titre || 'Livre PDF', plateforme: v.plateforme, nombre: 0, montant: 0 });
+    const g = groupes.get(key); g.nombre++; g.montant += Number(v.montant);
+  });
+  const parLivre = document.getElementById('bilanParLivre');
+  parLivre.innerHTML = groupes.size ? Array.from(groupes.values()).sort((a,b) => b.nombre - a.nombre).map(g =>
+    '<div class="item-row"><div class="item-info"><div class="item-title">' + escapeDemandePaypal(g.titre) + '</div><div class="item-meta">' + (g.plateforme === 'paypal' ? 'PayPal' : 'FedaPay') + ' · ' + g.nombre + ' vente(s) · ' + montantBilan(g.montant, g.plateforme) + '</div></div></div>').join('') : '<div class="empty-state">Aucune vente vérifiée disponible.</div>';
+  const journalEl = document.getElementById('bilanJournal');
+  lignes.sort((a,b) => dateBilan(b.datePaiement).localeCompare(dateBilan(a.datePaiement)));
+  journalEl.innerHTML = lignes.length ? lignes.map(v => '<div class="item-row"><div class="item-info"><div class="item-title">' + escapeDemandePaypal(v.titre || 'Livre PDF') + ' · ' + montantBilan(v.montant, v.plateforme) + '</div><div class="item-meta">' + (v.plateforme === 'paypal' ? 'PayPal' : 'FedaPay') + ' · ' + escapeDemandePaypal(dateBilan(v.datePaiement) || 'Date inconnue') + ' · Réf. ' + escapeDemandePaypal(v.reference || '—') + '</div></div></div>').join('') : '<div class="empty-state">Journal vide.</div>';
+  document.getElementById('bilanAnciennes').innerHTML = anciennes ? bilanAnciennesPaypal.map(v =>
+    '<div class="item-row"><div class="item-info"><div class="item-title">' + escapeDemandePaypal(v.data.titre || v.data.slugLivre || 'Livre PDF') + ' · ' + montantBilan(v.data.montantEur, 'paypal') + '</div><div class="item-meta">Demande ' + escapeDemandePaypal(v.id) + '</div></div><button type="button" class="btn btn-outline btn-sm" data-rapprocher-paypal="' + escapeDemandePaypal(v.id) + '">Confirmer après contrôle</button></div>').join('') : '<div class="empty-state">Aucune ancienne demande à rapprocher.</div>';
+  document.getElementById('btnArchiverPaypal').disabled = !bilanJournalDisponible || !bilanSourcesPaypal.some(v => !bilanIdsArchives.has('paypal_demande_' + v.id));
+}
+document.getElementById('btnRefreshBilan').addEventListener('click', loadBilanVentes);
+document.getElementById('bilanAnciennes').addEventListener('click', async e => {
+  const button = e.target.closest('[data-rapprocher-paypal]');
+  if (!button) return;
+  const vente = bilanAnciennesPaypal.find(v => v.id === button.dataset.rapprocherPaypal);
+  if (!vente) return;
+  const date = prompt('Après contrôle dans PayPal, indique la date du paiement (AAAA-MM-JJ).', dateBilan(vente.data.dateCreation) || todayKeyAdmin());
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) return;
+  if (!confirm('Confirmer que ce paiement PayPal a bien été reçu et archiver la vente ?')) return;
+  button.disabled = true;
+  try {
+    await archiverVentePaypal(vente.id, { ...vente.data, dateVerification: date });
+    toast('success', 'Vente historique archivée');
+    await loadBilanVentes();
+  } catch (err) { toast('error', 'Archivage impossible', err.message); button.disabled = false; }
+});
+document.getElementById('btnArchiverPaypal').addEventListener('click', async function () {
+  const manquantes = bilanSourcesPaypal.filter(v => !bilanIdsArchives.has('paypal_demande_' + v.id));
+  if (!manquantes.length || !confirm('Archiver ' + manquantes.length + ' vente(s) PayPal déjà vérifiées ?')) return;
+  this.disabled = true;
+  try {
+    for (let i = 0; i < manquantes.length; i += 400) {
+      const batch = db.batch();
+      manquantes.slice(i, i + 400).forEach(v => batch.set(db.collection('ventes_livres').doc('paypal_demande_' + v.id), venteDepuisDemande(v.id, v.data), { merge: true }));
+      await batch.commit();
+    }
+    toast('success', 'Ventes archivées', manquantes.length + ' vente(s) PayPal.');
+  } catch (err) { toast('error', 'Archivage impossible', err.message); }
+  await loadBilanVentes();
+});
+document.getElementById('formVenteLivre').addEventListener('submit', async e => {
+  e.preventDefault();
+  const plateforme = document.getElementById('ventePlateforme').value;
+  const titre = document.getElementById('venteTitre').value.trim();
+  const reference = document.getElementById('venteReference').value.trim();
+  const montant = Number(document.getElementById('venteMontant').value);
+  const datePaiement = document.getElementById('venteDate').value;
+  if (!titre || !reference || !Number.isFinite(montant) || montant <= 0 || !datePaiement) return;
+  if (!confirm('Confirmer que cette transaction a été vérifiée sur ' + (plateforme === 'paypal' ? 'PayPal' : 'FedaPay') + ' et ne figure pas déjà dans le bilan ?')) return;
+  try {
+    const ref = db.collection('ventes_livres').doc('manuel_' + plateforme + '_' + encodeURIComponent(reference));
+    await db.runTransaction(async tx => {
+      const doc = await tx.get(ref);
+      if (doc.exists) throw new Error('Cette référence est déjà enregistrée.');
+      tx.set(ref, { type: 'vente', plateforme, titre, reference, montant, datePaiement, source: 'saisie_verifiee' });
+    });
+    e.target.reset(); toast('success', 'Vente enregistrée'); await loadBilanVentes();
+  } catch (err) { toast('error', 'Enregistrement impossible', err.message); }
+});
+document.getElementById('formSoldesVentes').addEventListener('submit', async e => {
+  e.preventDefault();
+  const paypal = Number(document.getElementById('soldePaypal').value), fedapay = Number(document.getElementById('soldeFeda').value);
+  if (!Number.isFinite(paypal) || !Number.isFinite(fedapay)) return;
+  try {
+    await db.collection('ventes_livres').doc('soldes').set({ type: 'soldes', paypal, fedapay, dateReleve: firebase.firestore.FieldValue.serverTimestamp() });
+    toast('success', 'Soldes relevés enregistrés'); await loadBilanVentes();
+  } catch (err) { toast('error', 'Enregistrement impossible', err.message); }
+});
+
 async function loadAllStats() {
   await Promise.all([
+    loadBilanVentes(),
     loadStatsGlobal(),
     loadStatsJour(),
     loadStatsGraphe(),
